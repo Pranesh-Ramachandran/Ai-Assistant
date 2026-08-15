@@ -1,0 +1,83 @@
+# ── Secrets — NEVER commit these ─────────────────────────────
+.env
+*.env
+jarvis.env
+AI_Assistant/jarvis.env
+
+# ── Runtime data ──────────────────────────────────────────────
+data/
+*.db
+*.db.corrupt-*
+*.log
+*.json
+!AI_Assistant/ui/*.json
+!.env.example
+!AI_Assistant/module_settings.json
+!AI_Assistant/smart_bulbs.json
+!AI_Assistant/smart_devices.json
+!AI_Assistant/security_settings.json
+!AI_Assistant/voice_pack_config.json
+!AI_Assistant/response_mode_config.json
+!response_mode_config.json
+!voice_pack_config.json
+
+# ── Python ────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# ── Virtual environments ──────────────────────────────────────
+venv*/
+.venv/
+env/
+
+# ── ML models (large binaries) ────────────────────────────────
+*.pkl
+models/
+
+# ── IDE / OS ──────────────────────────────────────────────────
+.vscode/
+.idea/
+*.DS_Store
+Thumbs.db
+
+# ── Test artifacts ────────────────────────────────────────────
+.pytest_cache/
+.coverage
+htmlcov/
+test_*.txt
+*_out.txt
+ui_err*.txt
+tts_diag*.txt
+
+# ── Build / output files ──────────────────────────────────────
+build_output.txt
+run_log.txt
+run_output.txt
+debug_output.log
+simple_output.log
+server.log
+server.err
+server.out
+jarvis-app.stdout.log
+jarvis-app.stderr.log
+jarvis_backups/
+AI_Assistant/jarvis_backups/
+
+# ── Audio files ───────────────────────────────────────────────
+*.wav
+*.mp3
+
+# ── Flutter ───────────────────────────────────────────────────
+jarvis_flutter/build/
+jarvis_flutter/.dart_tool/
+jarvis_flutter/.flutter-plugins
+jarvis_flutter/.flutter-plugins-dependencies
+jarvis_flutter/build_log.txt
+jarvis_flutter/devtools_options.yaml

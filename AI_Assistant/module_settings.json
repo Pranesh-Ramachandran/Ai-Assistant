@@ -1,0 +1,44 @@
+{
+  "core_modules": {
+    "jarvis_ui": true,
+    "thread_manager": true,
+    "emotion_adapter": true,
+    "capability_profiles": true,
+    "debug_dashboard": true,
+    "tts": true,
+    "stt": true,
+    "wake_word_detector": true,
+    "jarvis_brain": true,
+    "state_manager": true,
+    "voice_packs": true,
+    "voice_auth": true,
+    "security_manager": true,
+    "failure_safe_system": true,
+    "resilient_jarvis": true
+  },
+  "specialized_modules": {
+    "tamil_speech_simple": true,
+    "music_controller": true,
+    "wifi_assistant": true,
+    "iot_assistant": true,
+    "intent_router": true,
+    "voice_discovery": true,
+    "voice_enrollment": true,
+    "utils": true
+  },
+  "optional_modules": {
+    "game_module": false,
+    "learning_methods": false,
+    "data_collector": false,
+    "ticket_booking_hybrid": true,
+    "enhanced_booking": false,
+    "quick_start": true,
+    "create_assets": true
+  },
+  "privacy_settings": {
+    "local_only_iot": true,
+    "preference_learning_only": true,
+    "no_cloud_analytics": true,
+    "personal_assistant_focus": true
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "living_room": {
+    "type": "smart_bulb",
+    "supports_color": true,
+    "supports_brightness": true,
+    "control_methods": [
+      "app"
+    ],
+    "app_name": "Smart Life"
+  }
+}

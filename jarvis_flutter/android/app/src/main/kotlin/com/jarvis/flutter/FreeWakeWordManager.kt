@@ -585,45 +585,86 @@ class FreeWakeWordManager private constructor(private val context: Context) {
     }
 
     private fun sendBackgroundCommandToServer(samples: ShortArray) {
-        try {
-            val byteBuffer = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-            for (s in samples) byteBuffer.putShort(s)
-            val b64Audio = Base64.encodeToString(byteBuffer.array(), Base64.NO_WRAP)
+        val byteBuffer = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+        for (s in samples) byteBuffer.putShort(s)
+        val pcmBytes = byteBuffer.array()
+        val b64Audio = Base64.encodeToString(pcmBytes, Base64.NO_WRAP)
 
-            val url = URL("$lastWorkingServerUrl/api/voice/command")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 1500
-                readTimeout = 12000
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json")
-            }
-            val payload = JSONObject().apply {
-                put("audio_b64", b64Audio)
-                put("sample_rate", SAMPLE_RATE)
-            }.toString().toByteArray()
-            conn.outputStream.use { it.write(payload) }
+        val serverUrls = listOfNotNull(
+            lastWorkingServerUrl,
+            configuredServerUrl,
+            "http://192.168.31.69:7890",
+            "http://127.0.0.1:7890"
+        ).distinct()
 
-            if (conn.responseCode == 200) {
-                val json = JSONObject(conn.inputStream.bufferedReader().readText())
-                val transcript = json.optString("transcript", "")
-                val reply = json.optString("reply", "")
-                log("CMD", "Background STT: '$transcript' -> '$reply'")
-                if (reply.isNotBlank()) {
-                    mainHandler.post {
-                        OverlayManager.getInstance(context).updateOverlay(
-                            state = "speaking",
-                            text = reply,
-                            query = transcript,
-                        )
-                        onBackgroundCommandResult?.invoke(transcript, reply)
-                    }
-                    return
+        for (baseUrl in serverUrls) {
+            try {
+                val url = URL("$baseUrl/api/voice/command")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = if (baseUrl.contains("127.0.0.1")) 400 else 1200
+                    readTimeout = 12000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
                 }
+                val payload = JSONObject().apply {
+                    put("audio_b64", b64Audio)
+                    put("sample_rate", SAMPLE_RATE)
+                }.toString().toByteArray()
+                conn.outputStream.use { it.write(payload) }
+
+                if (conn.responseCode == 200) {
+                    if (lastWorkingServerUrl != baseUrl) {
+                        lastWorkingServerUrl = baseUrl
+                        prefs.edit().putString("last_working_server_url", baseUrl).apply()
+                    }
+                    val json = JSONObject(conn.inputStream.bufferedReader().readText())
+                    val transcript = json.optString("transcript", "")
+                    val reply = json.optString("reply", "")
+                    log("CMD", "Background STT: '$transcript' -> '$reply'")
+                    if (reply.isNotBlank() || transcript.isNotBlank()) {
+                        mainHandler.post {
+                            OverlayManager.getInstance(context).updateOverlay(
+                                state = "speaking",
+                                text = if (reply.isNotBlank()) reply else transcript,
+                                query = transcript,
+                            )
+                            onBackgroundCommandResult?.invoke(transcript, reply)
+                        }
+                        return
+                    }
+                }
+            } catch (e: Exception) {
+                log("WARN", "Background command endpoint $baseUrl failed: ${e.message}")
             }
-        } catch (e: Exception) {
-            log("WARN", "Background command server error: ${e.message}")
         }
+
+        // Offline / Laptop-off fallback: transcribe command locally with on-device Vosk!
+        val voskModel = localVoskModel
+        if (voskModel != null) {
+            try {
+                Recognizer(voskModel, SAMPLE_RATE.toFloat()).use { rec ->
+                    rec.acceptWaveForm(pcmBytes, pcmBytes.size)
+                    val resJson = JSONObject(rec.finalResult)
+                    val localTranscript = resJson.optString("text", "").trim()
+                    if (localTranscript.isNotBlank()) {
+                        log("CMD", "On-device fallback STT: '$localTranscript'")
+                        mainHandler.post {
+                            OverlayManager.getInstance(context).updateOverlay(
+                                state = "speaking",
+                                text = localTranscript,
+                                query = localTranscript,
+                            )
+                            onBackgroundCommandResult?.invoke(localTranscript, "Done.")
+                        }
+                        return
+                    }
+                }
+            } catch (e: Exception) {
+                log("WARN", "On-device fallback STT error: ${e.message}")
+            }
+        }
+
         mainHandler.post {
             OverlayManager.getInstance(context).hideOverlay(900)
             onBackgroundCommandResult?.invoke("", "")

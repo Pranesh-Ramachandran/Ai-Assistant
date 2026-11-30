@@ -272,6 +272,8 @@ class WakeWordService : Service() {
         if (openMatch != null) {
             val query = openMatch.groupValues[1].trim()
             val known = mapOf(
+                "astra" to packageName,
+                "jarvis" to packageName,
                 "instagram" to "com.instagram.android",
                 "whatsapp" to "com.whatsapp",
                 "youtube" to "com.google.android.youtube",

@@ -447,7 +447,7 @@ class FreeWakeWordManager private constructor(private val context: Context) {
         }
 
         if (!speechStarted || captured.size < SAMPLE_RATE / 3) {
-            log("CMD", "No background command speech detected.")
+            log("CMD", "No background command speech detected (speechStarted=$speechStarted, samples=${captured.size}).")
             mainHandler.post {
                 OverlayManager.getInstance(context).hideOverlay(600)
                 onBackgroundCommandResult?.invoke("", "")
@@ -456,6 +456,7 @@ class FreeWakeWordManager private constructor(private val context: Context) {
         }
 
         val samples = captured.toShortArray()
+        log("CMD", "Captured ${samples.size} samples (${samples.size * 1000 / SAMPLE_RATE}ms) for background STT.")
         mainHandler.post {
             OverlayManager.getInstance(context).updateOverlay("processing", "Thinking...")
         }

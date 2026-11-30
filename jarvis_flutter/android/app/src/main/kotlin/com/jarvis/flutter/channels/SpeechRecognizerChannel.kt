@@ -40,6 +40,11 @@ object SpeechRecognizerChannel {
     private var speechRecognizer: SpeechRecognizer? = null
     private var methodChannel: MethodChannel? = null
     private var isListening = false
+    private var recognizerDirty = false
+    private var retryUsed = false
+    private var lastContext: Context? = null
+    private var lastLanguage: String = "en-US"
+    private var lastPartial: Boolean = true
     private val mainHandler = Handler(Looper.getMainLooper())
 
     fun register(messenger: BinaryMessenger, context: Context) {
@@ -108,16 +113,25 @@ object SpeechRecognizerChannel {
             }
         } catch (_: Exception) {}
 
-        val delayMs = if (stoppedWake) 120L else 0L
+        val delayMs = if (stoppedWake) 150L else 0L
+        retryUsed = false
         mainHandler.postDelayed({
             startListeningInternal(context, language, partialResults)
         }, delayMs)
     }
 
     private fun startListeningInternal(context: Context, language: String, partialResults: Boolean) {
-        try {
-            speechRecognizer?.cancel()
-        } catch (_: Exception) {}
+        lastContext = context.applicationContext
+        lastLanguage = language
+        lastPartial = partialResults
+
+        if (recognizerDirty) {
+            try {
+                speechRecognizer?.destroy()
+            } catch (_: Exception) {}
+            speechRecognizer = null
+            recognizerDirty = false
+        }
 
         val recognizer = ensureRecognizer(context.applicationContext)
         if (recognizer == null) {
@@ -138,6 +152,7 @@ object SpeechRecognizerChannel {
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1200L)
         }
 
+        recognizerDirty = true
         Log.i(TAG, "Starting on-device speech recognition (language: $language)")
         recognizer.startListening(intent)
     }
@@ -187,6 +202,22 @@ object SpeechRecognizerChannel {
 
                 override fun onError(error: Int) {
                     isListening = false
+                    if ((error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT) && !retryUsed) {
+                        retryUsed = true
+                        Log.w(TAG, "Recognizer busy/client error ($error) — recreating and retrying in 180ms")
+                        try {
+                            speechRecognizer?.destroy()
+                        } catch (_: Exception) {}
+                        speechRecognizer = null
+                        recognizerDirty = false
+                        val ctx = lastContext
+                        if (ctx != null) {
+                            mainHandler.postDelayed({
+                                startListeningInternal(ctx, lastLanguage, lastPartial)
+                            }, 180L)
+                            return
+                        }
+                    }
                     val errorMsg = when (error) {
                         SpeechRecognizer.ERROR_AUDIO -> "Audio recording error"
                         SpeechRecognizer.ERROR_CLIENT -> "Client side error"

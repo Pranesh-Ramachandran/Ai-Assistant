@@ -1,0 +1,2 @@
+D:/ai/jarvis_flutter/android/app/.cxx/Debug/314j4h60/x86/CMakeFiles/edit_cache.dir
+D:/ai/jarvis_flutter/android/app/.cxx/Debug/314j4h60/x86/CMakeFiles/rebuild_cache.dir

@@ -1,0 +1,49 @@
+{
+  "timestamp": "2026-10-27T14:18:13.002565",
+  "components": {
+    "voice_system": {
+      "import": "passed",
+      "status": "passed"
+    },
+    "mcp_server": {
+      "import": "passed",
+      "init": "passed",
+      "tools_count": 0,
+      "tools": "passed"
+    },
+    "tools": {
+      "import": "passed",
+      "init": "passed",
+      "tools_registered": 9,
+      "tools": "passed",
+      "execution": "passed"
+    },
+    "prompts": {
+      "import": "passed",
+      "registry": "passed",
+      "templates_count": 7,
+      "templates": "passed",
+      "system_prompt": "passed"
+    },
+    "livekit": {
+      "import": "passed",
+      "configured": "passed",
+      "room_manager": "passed",
+      "operations": "passed"
+    },
+    "friday_integration": {
+      "import": "passed",
+      "init": "passed",
+      "ready": "passed",
+      "status": "passed",
+      "tools": "passed",
+      "voice": "passed"
+    }
+  },
+  "summary": {
+    "total": 6,
+    "passed": 6,
+    "failed": 0,
+    "errors": []
+  }
+}

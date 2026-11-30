@@ -1,0 +1,5 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <long name='flutter.server_port' value='7890' />
+    <string name='flutter.server_host'>10.130.0.22</string>
+</map>

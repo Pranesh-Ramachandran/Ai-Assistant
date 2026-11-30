@@ -1,0 +1,82 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'diagnostic_service.dart';
+
+/// FreeWakeWordService — 100% Free, Zero-Account, Zero-Key Wake-Word Detection
+/// Uses native on-device AudioRecord VAD + one-shot verification.
+/// Costs zero money, requires zero sign-up/email, and has zero battery drain when silent.
+class FreeWakeWordService extends ChangeNotifier {
+  static final FreeWakeWordService _instance = FreeWakeWordService._internal();
+  factory FreeWakeWordService() => _instance;
+  FreeWakeWordService._internal();
+
+  static const _channel = MethodChannel('com.jarvis.flutter/wake_word');
+
+  bool _isListening = false;
+  bool get isListening => _isListening;
+
+  void Function(String transcript)? onWakeWord;
+
+  Future<void> init() async {
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'onWakeWordDetected') {
+        final transcript = call.arguments?['transcript']?.toString() ?? 'jarvis';
+        DiagnosticService().log('WAKE', 'Wake-word detected: $transcript', level: LogLevel.success);
+        onWakeWord?.call(transcript);
+      } else if (call.method == 'onLogMessage') {
+        final tag = call.arguments?['tag']?.toString() ?? 'KWS';
+        final msg = call.arguments?['message']?.toString() ?? '';
+        final lvl = tag == 'ERROR' ? LogLevel.error : (tag == 'WARN' ? LogLevel.warn : (tag == 'MATCH' ? LogLevel.success : LogLevel.info));
+        DiagnosticService().log(tag, msg, level: lvl);
+      }
+    });
+  }
+
+  Future<bool> start({String? serverUrl}) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('startFreeWakeWord', {
+        if (serverUrl != null) 'serverUrl': serverUrl,
+      }) ?? false;
+      _isListening = ok;
+      notifyListeners();
+      return ok;
+    } catch (e) {
+      debugPrint('[FreeWakeWordService] start error: $e');
+      _isListening = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> stop() async {
+    try {
+      await _channel.invokeMethod('stopFreeWakeWord');
+      _isListening = false;
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _isListening = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> startService() async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('startService') ?? false;
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> stopService() async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('stopService') ?? false;
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
+}

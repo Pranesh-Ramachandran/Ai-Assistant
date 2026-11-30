@@ -1,0 +1,16 @@
+{
+  "devices": {},
+  "pairing_codes": {
+    "fdbb32425cc94eeffa26cf6335b185a172e0806b0ead9fe16ae7d8f9bcade175": {
+      "capabilities": [
+        "status"
+      ],
+      "created_at": 1790794468,
+      "device_type": "test",
+      "expires_at": 1790794528,
+      "id": "f5b37771cd04400587ff474fe7167397",
+      "name": "Test Device"
+    }
+  },
+  "version": 1
+}

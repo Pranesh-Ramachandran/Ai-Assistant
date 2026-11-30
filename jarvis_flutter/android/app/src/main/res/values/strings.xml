@@ -1,0 +1,5 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">JARVIS</string>
+    <string name="accessibility_service_description">JARVIS uses accessibility to read on-screen content so it can provide context-aware AI responses. No data is stored or shared externally.</string>
+</resources>

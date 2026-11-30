@@ -1,0 +1,53 @@
+{
+  "actions": [],
+  "activated_at": 1795974586,
+  "activation_id": "a2360845fa5a4c2393f4516718a1980e",
+  "active": false,
+  "deactivated_at": 1795974586,
+  "event_log": [
+    {
+      "action": "activate",
+      "actor": "phone",
+      "detail": "level=2",
+      "ts": 1795964146
+    },
+    {
+      "action": "deactivate",
+      "actor": "phone",
+      "detail": "",
+      "ts": 1795964154
+    },
+    {
+      "action": "activate",
+      "actor": "phone",
+      "detail": "level=2",
+      "ts": 1795973714
+    },
+    {
+      "action": "deactivate",
+      "actor": "phone",
+      "detail": "",
+      "ts": 1795973725
+    },
+    {
+      "action": "activate",
+      "actor": "test_suite",
+      "detail": "level=1",
+      "ts": 1795974586
+    },
+    {
+      "action": "deactivate",
+      "actor": "laptop_shield",
+      "detail": "",
+      "ts": 1795974586
+    }
+  ],
+  "expires_at": null,
+  "level": 0,
+  "protocol": "01001011",
+  "reason": "security_test",
+  "state_hash": "eefa65f753283bd5d6a38bd9223751f7eb2d1b6cfe5caed4c8d1e014f809854d",
+  "triggered_by": "test_suite",
+  "updated_at": 1795974586,
+  "version": 1
+}

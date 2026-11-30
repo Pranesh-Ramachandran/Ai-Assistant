@@ -1,0 +1,226 @@
+{
+  "user_name": "testuser",
+  "location": "india",
+  "preferred_language": "en",
+  "device_type": null,
+  "occupation": "t vellakovil",
+  "interests": [
+    "down"
+  ],
+  "active_time": null,
+  "communication_style": "friendly",
+  "learned_at": [
+    {
+      "extracted": {
+        "user_name": "from kerala",
+        "location": "kerala",
+        "occupation": "from kerala"
+      },
+      "timestamp": "2026-04-13T20:41:13.121087"
+    },
+    {
+      "extracted": {
+        "user_name": "john"
+      },
+      "timestamp": "2026-04-13T20:41:29.979680"
+    },
+    {
+      "extracted": {
+        "user_name": "alex"
+      },
+      "timestamp": "2026-04-13T21:02:22.701306"
+    },
+    {
+      "extracted": {
+        "location": "chennai"
+      },
+      "timestamp": "2026-05-01T22:53:44.499445"
+    },
+    {
+      "extracted": {
+        "location": "today"
+      },
+      "timestamp": "2026-05-01T22:54:11.562884"
+    },
+    {
+      "extracted": {
+        "user_name": "testuser"
+      },
+      "timestamp": "2026-05-01T22:56:14.847866"
+    },
+    {
+      "extracted": {
+        "location": "chennai"
+      },
+      "timestamp": "2026-05-01T23:02:22.163574"
+    },
+    {
+      "extracted": {
+        "location": "today"
+      },
+      "timestamp": "2026-05-01T23:02:49.235332"
+    },
+    {
+      "extracted": {
+        "location": "chennai"
+      },
+      "timestamp": "2026-05-01T23:09:22.765581"
+    },
+    {
+      "extracted": {
+        "location": "today"
+      },
+      "timestamp": "2026-05-01T23:10:51.013321"
+    },
+    {
+      "extracted": {
+        "location": "chennai"
+      },
+      "timestamp": "2026-05-01T23:13:59.370374"
+    },
+    {
+      "extracted": {
+        "location": "today"
+      },
+      "timestamp": "2026-05-01T23:14:04.692975"
+    },
+    {
+      "extracted": {
+        "location": "chennai"
+      },
+      "timestamp": "2026-05-13T10:58:03.823806"
+    },
+    {
+      "extracted": {
+        "location": "mumbai"
+      },
+      "timestamp": "2026-05-13T12:29:50.606026"
+    },
+    {
+      "extracted": {
+        "location": "chennai"
+      },
+      "timestamp": "2026-05-14T19:11:49.171814"
+    },
+    {
+      "extracted": {
+        "location": "mumbai"
+      },
+      "timestamp": "2026-05-14T19:13:30.954694"
+    },
+    {
+      "extracted": {
+        "location": "chennai"
+      },
+      "timestamp": "2026-05-15T14:45:07.707169"
+    },
+    {
+      "extracted": {
+        "location": "today"
+      },
+      "timestamp": "2026-05-15T14:45:09.797377"
+    },
+    {
+      "extracted": {
+        "location": "more about it"
+      },
+      "timestamp": "2026-05-15T14:45:37.586835"
+    },
+    {
+      "extracted": {
+        "location": "chennai"
+      },
+      "timestamp": "2026-05-15T15:02:06.922588"
+    },
+    {
+      "extracted": {
+        "location": "today"
+      },
+      "timestamp": "2026-05-15T15:02:09.012327"
+    },
+    {
+      "extracted": {
+        "location": "more about it"
+      },
+      "timestamp": "2026-05-15T15:02:36.444254"
+    },
+    {
+      "extracted": {
+        "location": "chennai"
+      },
+      "timestamp": "2026-05-15T15:07:15.589257"
+    },
+    {
+      "extracted": {
+        "location": "today"
+      },
+      "timestamp": "2026-05-15T15:07:17.679204"
+    },
+    {
+      "extracted": {
+        "location": "more about it"
+      },
+      "timestamp": "2026-05-15T15:07:45.020480"
+    },
+    {
+      "extracted": {
+        "location": "chennai"
+      },
+      "timestamp": "2026-06-14T00:05:06.270877"
+    },
+    {
+      "extracted": {
+        "location": "delhi"
+      },
+      "timestamp": "2026-06-14T00:10:01.970906"
+    },
+    {
+      "extracted": {
+        "location": "india"
+      },
+      "timestamp": "2026-06-14T00:12:47.945099"
+    },
+    {
+      "extracted": {
+        "location": "delhi"
+      },
+      "timestamp": "2026-06-14T00:22:02.224103"
+    },
+    {
+      "extracted": {
+        "location": "chennai"
+      },
+      "timestamp": "2026-06-14T00:23:31.835750"
+    },
+    {
+      "extracted": {
+        "location": "delhi"
+      },
+      "timestamp": "2026-06-14T00:23:31.937483"
+    },
+    {
+      "extracted": {
+        "location": "india"
+      },
+      "timestamp": "2026-06-14T00:23:31.963105"
+    },
+    {
+      "extracted": {
+        "interests": [
+          "down"
+        ]
+      },
+      "timestamp": "2026-11-27T14:10:18.952362"
+    },
+    {
+      "extracted": {
+        "occupation": "t vellakovil"
+      },
+      "timestamp": "2026-11-27T22:17:08.752524"
+    }
+  ],
+  "response_frequency": {
+    "REQUEST": 253
+  },
+  "preferences": {}
+}

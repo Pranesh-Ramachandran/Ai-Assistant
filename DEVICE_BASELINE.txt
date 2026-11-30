@@ -1,0 +1,43 @@
+======================================================================
+JARVIS AI Assistant — Nothing Phone (2) Hardware Baseline
+Captured: 2026-11-13 20:55:00 IST via Wireless ADB
+======================================================================
+
+--- DEVICE IDENTIFICATION ---
+Model:                AIN065 (Nothing Phone (2) India Edition)
+Device Codename:      Pong (PongIND)
+Brand / Manufacturer: Nothing
+Board / Hardware:     taro / qcom (Qualcomm Snapdragon 8+ Gen 1 SM8475)
+CPU Architecture:     arm64-v8a
+
+--- OPERATING SYSTEM & BUILD ---
+Android Version:      16
+SDK Level:            36
+Build Display ID:     B4.1-261014-1615 (Nothing OS 4.1, Release: Oct 14, 2026)
+Fingerprint:          Nothing/PongIND/Pong:16/B4.1-261014-1615/2610141615:user/release-keys
+Kernel / VM:          Linux 5.10.x aarch64
+
+--- MEMORY & STORAGE (12 GB RAM VARIANT) ---
+Total Physical RAM:   11,530,736 kB (~11.26 GiB / 12 GB LPDDR5)
+Available RAM:        4,427,124 kB (~4.32 GB)
+Free RAM:             596,284 kB
+Cached RAM:           3,985,596 kB
+Swap Total:           4,194,300 kB (ZRAM: 4.0 GB)
+
+--- BATTERY HEALTH & POWER ---
+Status:               2 (Charging)
+AC Powered:           true
+USB Powered:          false
+Wireless Powered:     false
+Level:                20%
+Voltage:              3,879 mV (3.88 V)
+Temperature:          36.0 °C
+Battery Technology:   Li-ion
+Health:               2 (Good)
+
+--- HARDWARE EXTENSIONS & GLYPH ---
+Glyph Debug Enabled:  0 (Default Android security, auto-turns off after 48h)
+Glyph LED Zones:      11 physical strip zones
+Wireless ADB Endpoint: 192.168.31.110:40033
+======================================================================
+

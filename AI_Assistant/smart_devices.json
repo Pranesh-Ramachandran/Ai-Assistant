@@ -1,0 +1,11 @@
+{
+  "_readme": "Add your real devices here. Types: tasmota, shelly, tuya, hass, generic. Remove this _readme entry.",
+  "living room light": {
+    "ip": "192.168.1.100",
+    "type": "tasmota",
+    "tuya_id": "",
+    "tuya_key": "",
+    "hass_entity": "",
+    "state": "unknown"
+  }
+}

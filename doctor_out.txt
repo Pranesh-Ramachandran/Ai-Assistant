@@ -1,0 +1,74 @@
+<frozen runpy>:128: RuntimeWarning: 'jarvis.main' found in sys.modules after import of package 'jarvis', but prior to execution of 'jarvis.main'; this may result in unpredictable behaviour
+2026-07-13 12:01:01,749 [WARNING] jarvis.services.tts: No TTS engine available — using console output
+d:\ai\jarvis\core\doctor.py:195: FutureWarning: 
+
+All support for the `google.generativeai` package has ended. It will no longer be receiving 
+updates or bug fixes. Please switch to the `google.genai` package as soon as possible.
+See README for more details:
+
+https://github.com/google-gemini/deprecated-generative-ai-python/blob/main/README.md
+
+  __import__(import_name)
+pygame 2.6.1 (SDL 2.28.4, Python 3.11.9)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+2026-07-13 12:01:15,869 [WARNING] jarvis.services.voice_id: librosa not installed — voice ID unavailable. pip install librosa scikit-learn
+
+[1mJARVIS Readiness Report[0m
+==================================================
+
+[1mEnvironment Variables[0m
+  [92m✓[0m  GROQ_API_KEY set
+  [93m⚠[0m  GEMINI_API_KEY not set — Gemini LLM unavailable
+  [93m⚠[0m  FLASK_SECRET_KEY not set — sessions reset on restart
+  [92m✓[0m  AZURE_SPEECH_KEY set
+  [93m⚠[0m  TLS not configured — HTTP only
+
+[1mPython Packages[0m
+  [92m✓[0m  Groq LLM (groq)
+  [92m✓[0m  Gemini LLM (new) (google-genai)
+  [92m✓[0m  Gemini LLM (legacy) (google-generativeai)
+  [92m✓[0m  Vosk STT/wake word (vosk)
+  [92m✓[0m  Microphone input (sounddevice)
+  [92m✓[0m  Google STT (SpeechRecognition)
+  [93m⚠[0m  Azure STT/TTS (azure-cognitiveservices-speech) not installed — feature unavailable
+  [92m✓[0m  VAD (webrtcvad)
+  [92m✓[0m  Voice ID (librosa)
+  [92m✓[0m  Voice ID scaling (scikit-learn)
+  [92m✓[0m  Audio processing (numpy)
+  [92m✓[0m  Web UI (flask)
+  [92m✓[0m  Password hashing (bcrypt)
+  [92m✓[0m  Rate limiting (flask-limiter)
+  [92m✓[0m  Desktop UI (pywebview)
+  [93m⚠[0m  TTS offline (pyttsx3) not installed — feature unavailable
+  [93m⚠[0m  TTS online (gTTS) not installed — feature unavailable
+  [92m✓[0m  Audio playback (pygame)
+  [92m✓[0m  PDF processing (PyPDF2)
+  [92m✓[0m  OCR (pytesseract)
+
+[1mModel Files[0m
+  [92m✓[0m  Vosk model: models/vosk-model-small-en-us-0.15
+
+[1mData Directory[0m
+  [92m✓[0m  data/ exists: D:\ai\data
+  [92m✓[0m  jarvis_cache.db present
+  [92m✓[0m  jarvis_usage.db present
+  [92m✓[0m  assistant_memory.json present
+
+[1mVoice Profiles[0m
+  [93m⚠[0m  No voice profiles enrolled — voice ID disabled
+
+[1mAPI Connectivity[0m
+  [92m✓[0m  Groq API reachable
+  [92m✓[0m  Gemini API reachable
+  [92m✓[0m  wttr.in (weather) reachable
+  [92m✓[0m  Wikipedia reachable
+
+[1mAPI Usage Today[0m
+  [92m✓[0m  groq: 5/14400 calls today (0.0%)  RPM: 0/30  mode=normal
+  [92m✓[0m  gemini: 2/1500 calls today (0.1%)  RPM: 0/15  mode=normal
+
+[1mToday's Tier Metrics[0m
+  llm: cache: 1 calls, avg 90.1ms  gemini: 2 calls, avg 195.6ms  groq: 1 calls, avg 1432.9ms  offline: 1 calls, avg 14.0ms  rule: 2 calls, avg 1.7ms
+
+[92m[1m✓ All critical checks passed.[0m
+

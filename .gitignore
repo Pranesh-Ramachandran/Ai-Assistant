@@ -1,0 +1,37 @@
+# Secrets, API keys, and personal profiles
+*.env
+.env
+jarvis.env
+student_profile.json
+voice_profiles/
+voice_profiles.json
+.jarvis_memory.json
+jarvis_system_diagnostics.log
+*.log
+*.npy
+AI_Assistant/.kivy/
+
+# Python caches & virtualenvs
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+venv311/
+*.dll
+*.pyd
+vosk*/
+*.zip
+
+# Flutter & Android build artifacts
+jarvis_flutter/build/
+jarvis_flutter/.dart_tool/
+jarvis_flutter/.flutter-plugins
+jarvis_flutter/.flutter-plugins-dependencies
+jarvis_flutter/android/.gradle/
+jarvis_flutter/android/app/build/
+jarvis_flutter/android/build/
+jarvis_flutter/android/local.properties
+*.apk
+*.aab
+*.keystore
+*.jks

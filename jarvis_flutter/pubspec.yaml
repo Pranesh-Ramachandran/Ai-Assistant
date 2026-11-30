@@ -1,0 +1,66 @@
+name: jarvis_flutter
+description: JARVIS AI Assistant - Native Flutter UI with Mic, Chat & TTS
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # HTTP & API
+  http: ^1.2.2
+  dio: ^5.6.0
+
+  # Audio Recording
+  record: ^5.2.0
+  just_audio: ^0.9.40
+  audio_session: ^0.1.21
+
+
+  # Permissions
+  permission_handler: ^11.3.1
+
+  # UI & Animations
+  flutter_animate: ^4.5.0
+  lottie: ^3.1.2
+  shimmer: ^3.0.0
+
+  # State management
+  provider: ^6.1.2
+
+  # Utilities
+  shared_preferences: ^2.3.2
+  intl: ^0.19.0
+  path_provider: ^2.1.4
+  url_launcher: ^6.3.0
+  flutter_svg: ^2.0.10+1
+
+  # Markdown rendering for AI responses
+
+  # Google Fonts (Outfit) - downloads at runtime
+  google_fonts: ^6.2.1
+
+  cupertino_icons: ^1.0.8
+  flutter_markdown_plus: ^1.0.0+1
+  file_picker: ^8.3.2
+
+  # Nothing OS Glyph Developer Interface (Nothing Phone 2)
+  nothing_glyph_interface: ^0.0.10
+  porcupine_flutter: ^4.0.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/animations/
+    - assets/images/
+
+dependency_overrides:
+  record_platform_interface: 1.1.0

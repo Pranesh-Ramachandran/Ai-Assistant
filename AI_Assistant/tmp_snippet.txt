@@ -1,0 +1,4 @@
+def _try_rule(text: str) -> Optional[str]:
+    t = text.lower().strip()
+
+    

@@ -1,0 +1,15 @@
+{
+  "auto_lock_timeout": 600,
+  "environment_mode": "home",
+  "voice_replay_protection": true,
+  "require_passphrase_public": true,
+  "trusted_networks": []
+  ,"high_security_auth_methods": ["voice","voice+face (future)"],
+  "voice_auth_policy": {
+    "enabled": true,
+    "min_confidence": 0.9,
+    "use_for_high_security_actions": true,
+    "note": "Use voice-only (Option 2) or voice+face (Option 3) processes only for high-security authorization/authentication."
+  },
+  "require_biometric_for_sensitive": true
+}

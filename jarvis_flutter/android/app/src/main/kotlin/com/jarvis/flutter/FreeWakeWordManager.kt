@@ -10,7 +10,11 @@ import android.os.Looper
 import android.util.Base64
 import android.util.Log
 import org.json.JSONObject
+import org.vosk.Model
+import org.vosk.Recognizer
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
@@ -53,6 +57,9 @@ class FreeWakeWordManager private constructor(private val context: Context) {
     private val isVerifying = AtomicBoolean(false)
     private val isAwaitingCommandCapture = AtomicBoolean(false)
     private val isCapturingCommand = AtomicBoolean(false)
+    @Volatile
+    private var localVoskModel: Model? = null
+    private val voskInitStarted = AtomicBoolean(false)
     @Volatile
     private var commandNoSpeechTimeoutMs: Long = 3000L
     @Volatile
@@ -98,9 +105,47 @@ class FreeWakeWordManager private constructor(private val context: Context) {
     }
 
     fun start() {
+        initOnDeviceVosk()
         if (isRunning.getAndSet(true)) return
         log("KWS", "Starting silent AudioRecord wake-word loop...")
         startAudioLoop()
+    }
+
+    private fun initOnDeviceVosk() {
+        if (!voskInitStarted.compareAndSet(false, true)) return
+        executor.execute {
+            try {
+                val assetName = "vosk-model-small-en-in-0.4"
+                val destDir = File(context.filesDir, assetName)
+                val marker = File(destDir, ".unpacked_v1")
+                if (!marker.exists()) {
+                    log("KWS", "Unpacking on-device Vosk model for offline wake word...")
+                    copyAssetFolder(assetName, destDir)
+                    marker.writeText("ok")
+                }
+                localVoskModel = Model(destDir.absolutePath)
+                log("KWS", "On-device Vosk wake-word engine READY (zero server dependency!)")
+            } catch (e: Exception) {
+                log("WARN", "On-device Vosk init failed (will use server fallback): ${e.message}")
+            }
+        }
+    }
+
+    private fun copyAssetFolder(assetPath: String, destDir: File) {
+        val children = context.assets.list(assetPath) ?: emptyArray()
+        if (children.isEmpty()) {
+            destDir.parentFile?.mkdirs()
+            context.assets.open(assetPath).use { input ->
+                FileOutputStream(destDir).use { output ->
+                    input.copyTo(output)
+                }
+            }
+        } else {
+            destDir.mkdirs()
+            for (child in children) {
+                copyAssetFolder("$assetPath/$child", File(destDir, child))
+            }
+        }
     }
 
     fun stop() {
@@ -297,68 +342,112 @@ class FreeWakeWordManager private constructor(private val context: Context) {
 
     private fun verifyAudioSnapshot(samples: ShortArray) {
         try {
-            // Convert ShortArray to 16-bit PCM Byte Array
-            val byteBuffer = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+            // Apply light AGC normalization on-device so quiet/loud speech both decode cleanly
+            var maxAbs = 0
             for (s in samples) {
+                val a = kotlin.math.abs(s.toInt())
+                if (a > maxAbs) maxAbs = a
+            }
+            val normSamples = if (maxAbs in 100..11000) {
+                val gain = kotlin.math.min(6.0, 22000.0 / maxAbs)
+                ShortArray(samples.size) { i ->
+                    (samples[i] * gain).toInt().coerceIn(-32767, 32767).toShort()
+                }
+            } else if (maxAbs > 29500) {
+                val gain = 25000.0 / maxAbs
+                ShortArray(samples.size) { i ->
+                    (samples[i] * gain).toInt().coerceIn(-32767, 32767).toShort()
+                }
+            } else {
+                samples
+            }
+
+            // Convert ShortArray to 16-bit PCM Byte Array
+            val byteBuffer = ByteBuffer.allocate(normSamples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+            for (s in normSamples) {
                 byteBuffer.putShort(s)
             }
             val pcmBytes = byteBuffer.array()
-            val b64Audio = Base64.encodeToString(pcmBytes, Base64.NO_WRAP)
 
-            // Try last working server first, then configured server, LAN, and USB reverse (127.0.0.1:7890)
-            val serverUrls = listOfNotNull(
-                lastWorkingServerUrl,
-                configuredServerUrl,
-                "http://192.168.31.69:7890",
-                "http://127.0.0.1:7890"
-            ).distinct()
             var matchFound = false
             var recognizedText = ""
 
-            for (baseUrl in serverUrls) {
+            // 1. Fast On-Device Vosk Grammar Check (<100ms, zero Wi-Fi/laptop needed!)
+            val voskModel = localVoskModel
+            if (voskModel != null) {
                 try {
-                    val url = URL("$baseUrl/api/wake/verify")
-                    val conn = (url.openConnection() as HttpURLConnection).apply {
-                        requestMethod = "POST"
-                        connectTimeout = if (baseUrl.contains("127.0.0.1")) 350 else 800
-                        readTimeout = 4000
-                        doOutput = true
-                        setRequestProperty("Content-Type", "application/json")
-                    }
-
-                    val postData = JSONObject().apply {
-                        put("audio_b64", b64Audio)
-                        put("sample_rate", SAMPLE_RATE)
-                        put("device", "NothingPhone2")
-                    }.toString().toByteArray()
-
-                    conn.outputStream.use { it.write(postData) }
-
-                    if (conn.responseCode == 200) {
-                        if (lastWorkingServerUrl != baseUrl) {
-                            lastWorkingServerUrl = baseUrl
-                            prefs.edit().putString("last_working_server_url", baseUrl).apply()
-                        }
-                        val responseText = conn.inputStream.bufferedReader().readText()
-                        val json = JSONObject(responseText)
-                        val wake = json.optBoolean("wake", false)
-                        val text = json.optString("text", "")
-                        val isOwner = json.optBoolean("is_owner", false)
-                        val conf = json.optDouble("confidence", 0.0)
-                        if (wake) {
+                    Recognizer(voskModel, SAMPLE_RATE.toFloat(), "[\"hey astra\", \"astra\", \"[unk]\"]").use { rec ->
+                        rec.acceptWaveForm(pcmBytes, pcmBytes.size)
+                        val resJson = JSONObject(rec.finalResult)
+                        val rawText = resJson.optString("text", "").lowercase()
+                        val cleaned = rawText.split(Regex("\\s+"))
+                            .filter { it.isNotBlank() && it != "[unk]" }
+                            .joinToString(" ")
+                        if (cleaned.contains("astra")) {
                             matchFound = true
-                            recognizedText = if (text.isNotBlank()) text else "hey jarvis"
-                            log("MATCH", ">>> WAKE-WORD AUTHENTICATED: '$recognizedText' (Owner: $isOwner, Conf: $conf) <<<")
+                            recognizedText = cleaned
+                            log("MATCH", ">>> ON-DEVICE WAKE-WORD: '$recognizedText' <<<")
                         } else {
-                            log("VAD", "Checked by server: wake=$wake, text='$text', owner=$isOwner, conf=$conf")
+                            log("VAD", "On-device Vosk: '$rawText' -> no wake")
                         }
-                        // Authoritative response received from active server — do not query duplicate endpoints
-                        break
-                    } else {
-                        log("WARN", "$baseUrl returned HTTP ${conn.responseCode}")
                     }
                 } catch (e: Exception) {
-                    log("WARN", "Endpoint $baseUrl failed: ${e.message}")
+                    log("WARN", "On-device Vosk decode error: ${e.message}")
+                }
+            } else {
+                // 2. Server fallback only while on-device Vosk is still unpacking
+                val b64Audio = Base64.encodeToString(pcmBytes, Base64.NO_WRAP)
+                val serverUrls = listOfNotNull(
+                    lastWorkingServerUrl,
+                    configuredServerUrl,
+                    "http://192.168.31.69:7890",
+                    "http://127.0.0.1:7890"
+                ).distinct()
+
+                for (baseUrl in serverUrls) {
+                    try {
+                        val url = URL("$baseUrl/api/wake/verify")
+                        val conn = (url.openConnection() as HttpURLConnection).apply {
+                            requestMethod = "POST"
+                            connectTimeout = if (baseUrl.contains("127.0.0.1")) 350 else 800
+                            readTimeout = 4000
+                            doOutput = true
+                            setRequestProperty("Content-Type", "application/json")
+                        }
+
+                        val postData = JSONObject().apply {
+                            put("audio_b64", b64Audio)
+                            put("sample_rate", SAMPLE_RATE)
+                            put("device", "NothingPhone2")
+                        }.toString().toByteArray()
+
+                        conn.outputStream.use { it.write(postData) }
+
+                        if (conn.responseCode == 200) {
+                            if (lastWorkingServerUrl != baseUrl) {
+                                lastWorkingServerUrl = baseUrl
+                                prefs.edit().putString("last_working_server_url", baseUrl).apply()
+                            }
+                            val responseText = conn.inputStream.bufferedReader().readText()
+                            val json = JSONObject(responseText)
+                            val wake = json.optBoolean("wake", false)
+                            val text = json.optString("text", "")
+                            val isOwner = json.optBoolean("is_owner", false)
+                            val conf = json.optDouble("confidence", 0.0)
+                            if (wake) {
+                                matchFound = true
+                                recognizedText = if (text.isNotBlank()) text else "hey astra"
+                                log("MATCH", ">>> WAKE-WORD AUTHENTICATED: '$recognizedText' (Owner: $isOwner, Conf: $conf) <<<")
+                            } else {
+                                log("VAD", "Checked by server: wake=$wake, text='$text', owner=$isOwner, conf=$conf")
+                            }
+                            break
+                        } else {
+                            log("WARN", "$baseUrl returned HTTP ${conn.responseCode}")
+                        }
+                    } catch (e: Exception) {
+                        log("WARN", "Endpoint $baseUrl failed: ${e.message}")
+                    }
                 }
             }
 

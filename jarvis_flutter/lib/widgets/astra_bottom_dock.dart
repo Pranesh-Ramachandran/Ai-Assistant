@@ -67,7 +67,7 @@ class _AstraBottomDockState extends State<AstraBottomDock> {
 
   void _submitText(ChatProvider chat) {
     final text = _textCtrl.text.trim();
-    if (text.isEmpty || chat.isLoading || !chat.connected) return;
+    if (text.isEmpty || chat.isLoading) return;
     _textCtrl.clear();
     FocusScope.of(context).unfocus();
     chat.sendMessage(text);
@@ -170,7 +170,7 @@ class _AstraBottomDockState extends State<AstraBottomDock> {
                               ? _LiveWaveform(amplitude: voice.amplitude)
                               : TextField(
                                   controller: _textCtrl,
-                                  enabled: !chat.isLoading && chat.connected,
+                                  enabled: !chat.isLoading,
                                   textInputAction: TextInputAction.send,
                                   onSubmitted: (_) => _submitText(chat),
                                   style: const TextStyle(

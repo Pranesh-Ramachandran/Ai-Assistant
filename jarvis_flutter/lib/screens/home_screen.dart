@@ -965,8 +965,11 @@ class _SettingsSheetState extends State<SettingsSheet> {
   final TextEditingController _hostCtrl = TextEditingController();
   final TextEditingController _portCtrl = TextEditingController();
   final TextEditingController _picovoiceCtrl = TextEditingController();
+  final TextEditingController _groqKeyCtrl = TextEditingController();
+  final TextEditingController _geminiKeyCtrl = TextEditingController();
   bool _saving = false;
   bool _savingKey = false;
+  bool _savingCloudKeys = false;
   BatteryInfo? _batteryInfo;
   DeviceInfo? _deviceInfo;
   bool _torchOn = false;
@@ -984,8 +987,24 @@ class _SettingsSheetState extends State<SettingsSheet> {
   Future<void> _loadAiMode() async {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString('astra_ai_mode');
+    _groqKeyCtrl.text = prefs.getString('astra_groq_api_key') ?? '';
+    _geminiKeyCtrl.text = prefs.getString('astra_gemini_api_key') ?? '';
     if (saved != null && mounted) {
       setState(() => _aiMode = saved);
+    }
+  }
+
+  Future<void> _saveCloudKeys() async {
+    HapticFeedback.selectionClick();
+    setState(() => _savingCloudKeys = true);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('astra_groq_api_key', _groqKeyCtrl.text.trim());
+    await prefs.setString('astra_gemini_api_key', _geminiKeyCtrl.text.trim());
+    if (mounted) {
+      setState(() => _savingCloudKeys = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Standalone Cloud AI keys saved!')),
+      );
     }
   }
 
@@ -1300,6 +1319,70 @@ class _SettingsSheetState extends State<SettingsSheet> {
                 onSelected: (_) => _setAiMode(m.$1),
               ),
           ],
+        ),
+        const SizedBox(height: 18),
+
+        // ── Standalone Cloud Mode (Works when Laptop is Off) ───────────────
+        const Text(
+          'STANDALONE CLOUD MODE (NO LAPTOP)',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.1,
+            color: AppTheme.textSecondary,
+          ),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Used automatically when your laptop server is offline.',
+          style: TextStyle(fontSize: 12, color: AppTheme.textHint),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _groqKeyCtrl,
+          obscureText: true,
+          style: const TextStyle(color: AppTheme.textPrimary, fontSize: 13),
+          decoration: InputDecoration(
+            labelText: 'Groq API Key (gsk_...)',
+            labelStyle: const TextStyle(color: AppTheme.textHint, fontSize: 12),
+            filled: true,
+            fillColor: AppTheme.bgCard,
+            isDense: true,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: AppTheme.borderGlow),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _geminiKeyCtrl,
+          obscureText: true,
+          style: const TextStyle(color: AppTheme.textPrimary, fontSize: 13),
+          decoration: InputDecoration(
+            labelText: 'Gemini API Key (AIza...)',
+            labelStyle: const TextStyle(color: AppTheme.textHint, fontSize: 12),
+            filled: true,
+            fillColor: AppTheme.bgCard,
+            isDense: true,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: const BorderSide(color: AppTheme.borderGlow),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerRight,
+          child: ElevatedButton(
+            onPressed: _savingCloudKeys ? null : _saveCloudKeys,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.accentBlue,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            child: Text(_savingCloudKeys ? 'Saving...' : 'Save Cloud Keys'),
+          ),
         ),
         const SizedBox(height: 18),
 

@@ -7,6 +7,7 @@ import '../services/jarvis_api.dart';
 import '../services/tts_service.dart';
 import '../services/glyph_service.dart';
 import '../services/location_service.dart';
+import '../services/direct_ai_service.dart';
 import '../services/app_control_service.dart';
 import '../services/overlay_service.dart';
 import '../services/screen_intelligence_service.dart';
@@ -525,8 +526,19 @@ class ChatProvider extends ChangeNotifier {
       _setError('API error: ${e.message}');
       _updateLastUserStatus(MessageStatus.error);
     } catch (e) {
-      _setError('Connection failed. Is the server running?');
-      _updateLastUserStatus(MessageStatus.error);
+      // Laptop server unreachable — fall back seamlessly to standalone phone cloud/offline AI!
+      try {
+        final fallbackReply = await DirectAiService.ask(text.trim());
+        _addAssistantMessage(fallbackReply);
+        _setStatus(ChatStatus.idle);
+        OverlayService().update(state: 'speaking', text: fallbackReply);
+        if (_autoSpeak && fallbackReply.isNotEmpty) {
+          await _ttsService.speak(fallbackReply);
+        }
+      } catch (_) {
+        _setError('Connection failed. Is the server running?');
+        _updateLastUserStatus(MessageStatus.error);
+      }
     }
   }
 

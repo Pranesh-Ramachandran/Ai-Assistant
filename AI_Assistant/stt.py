@@ -79,14 +79,20 @@ def _clean(text: str, strip_wake: bool = True) -> str:
 def _get_vosk_model():
     global _vosk_model
     if _vosk_model is None and _VOSK_OK:
-        path = os.path.join(os.path.dirname(__file__), VOSK_MODEL_PATH)
-        if not os.path.exists(path):
-            path = VOSK_MODEL_PATH
-        if os.path.exists(path):
-            try:
-                _vosk_model = _VoskModel(path)
-            except Exception:
-                pass
+        base = os.path.dirname(__file__)
+        candidates = [
+            os.path.join(base, "models", "vosk-model-small-en-in-0.4"),
+            os.path.join(base, VOSK_MODEL_PATH),
+            VOSK_MODEL_PATH,
+        ]
+        for path in candidates:
+            if os.path.exists(path):
+                try:
+                    _vosk_model = _VoskModel(path)
+                    print(f"[STT] Loaded Vosk model from {path}")
+                    break
+                except Exception as e:
+                    print(f"[STT] Failed loading Vosk model {path}: {e}")
     return _vosk_model
 
 

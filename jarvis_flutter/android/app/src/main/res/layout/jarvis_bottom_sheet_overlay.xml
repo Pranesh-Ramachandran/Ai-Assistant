@@ -9,117 +9,201 @@
         android:id="@+id/overlay_card"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
         android:background="@drawable/bg_bottom_sheet"
+        android:elevation="20dp"
+        android:orientation="vertical"
         android:paddingStart="20dp"
-        android:paddingEnd="20dp"
         android:paddingTop="12dp"
-        android:paddingBottom="24dp"
-        android:elevation="16dp">
+        android:paddingEnd="20dp"
+        android:paddingBottom="24dp">
 
         <!-- Drag handle -->
         <View
-            android:layout_width="38dp"
+            android:id="@+id/drag_handle"
+            android:layout_width="40dp"
             android:layout_height="4dp"
             android:layout_gravity="center_horizontal"
-            android:layout_marginBottom="12dp"
+            android:layout_marginBottom="14dp"
             android:background="@drawable/bg_drag_handle" />
 
-        <!-- Top Bar: Orb + Status + Controls -->
-        <RelativeLayout
+        <!-- STATE 1: Listening / Thinking -->
+        <LinearLayout
+            android:id="@+id/section_listening"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical">
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingTop="4dp"
+            android:paddingBottom="8dp">
 
-            <!-- Orb Icon -->
-            <View
-                android:id="@+id/img_orb"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
-                android:layout_alignParentStart="true"
-                android:layout_centerVertical="true"
-                android:background="@drawable/bg_orb_circle" />
+            <ImageView
+                android:id="@+id/img_astra_mark"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:contentDescription="ASTRA"
+                android:src="@drawable/ic_launcher_foreground" />
 
-            <!-- Title & Status -->
             <LinearLayout
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_toEndOf="@id/img_orb"
-                android:layout_toStartOf="@+id/layout_controls"
                 android:layout_marginStart="12dp"
-                android:layout_centerVertical="true"
+                android:layout_weight="1"
                 android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/txt_title"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="ASTRA"
-                    android:textColor="#FFFFFF"
-                    android:textStyle="bold"
-                    android:textSize="14sp"
-                    android:letterSpacing="0.12" />
 
                 <TextView
                     android:id="@+id/txt_status"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="LISTENING..."
-                    android:textColor="#00E5FF"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:letterSpacing="0.08" />
+                    android:text="Listening..."
+                    android:textColor="#FFC857"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <!-- 7-bar Cobalt Waveform -->
+                <LinearLayout
+                    android:id="@+id/layout_waveform"
+                    android:layout_width="wrap_content"
+                    android:layout_height="26dp"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <View
+                        android:id="@+id/wave_1"
+                        android:layout_width="3.5dp"
+                        android:layout_height="10dp"
+                        android:layout_marginEnd="4dp"
+                        android:background="#4A6BFF" />
+
+                    <View
+                        android:id="@+id/wave_2"
+                        android:layout_width="3.5dp"
+                        android:layout_height="16dp"
+                        android:layout_marginEnd="4dp"
+                        android:background="#4A6BFF" />
+
+                    <View
+                        android:id="@+id/wave_3"
+                        android:layout_width="3.5dp"
+                        android:layout_height="22dp"
+                        android:layout_marginEnd="4dp"
+                        android:background="#4A6BFF" />
+
+                    <View
+                        android:id="@+id/wave_4"
+                        android:layout_width="3.5dp"
+                        android:layout_height="14dp"
+                        android:layout_marginEnd="4dp"
+                        android:background="#4A6BFF" />
+
+                    <View
+                        android:id="@+id/wave_5"
+                        android:layout_width="3.5dp"
+                        android:layout_height="24dp"
+                        android:layout_marginEnd="4dp"
+                        android:background="#4A6BFF" />
+
+                    <View
+                        android:id="@+id/wave_6"
+                        android:layout_width="3.5dp"
+                        android:layout_height="16dp"
+                        android:layout_marginEnd="4dp"
+                        android:background="#4A6BFF" />
+
+                    <View
+                        android:id="@+id/wave_7"
+                        android:layout_width="3.5dp"
+                        android:layout_height="10dp"
+                        android:background="#4A6BFF" />
+                </LinearLayout>
             </LinearLayout>
 
-            <!-- Actions: Expand to app, Close -->
-            <LinearLayout
-                android:id="@+id/layout_controls"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_alignParentEnd="true"
-                android:layout_centerVertical="true"
-                android:orientation="horizontal">
+            <ImageView
+                android:id="@+id/btn_close"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Dismiss"
+                android:padding="11dp"
+                android:src="@android:drawable/ic_menu_close_clear_cancel"
+                android:tint="#8F9BB8" />
+        </LinearLayout>
 
-                <ImageView
-                    android:id="@+id/btn_open_app"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
-                    android:padding="6dp"
-                    android:src="@android:drawable/ic_menu_crop"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="Open App" />
-
-                <ImageView
-                    android:id="@+id/btn_close"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
-                    android:layout_marginStart="4dp"
-                    android:padding="6dp"
-                    android:src="@android:drawable/ic_menu_close_clear_cancel"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="Close" />
-            </LinearLayout>
-        </RelativeLayout>
-
-        <!-- Divider line -->
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="0.8dp"
-            android:layout_marginTop="12dp"
-            android:layout_marginBottom="12dp"
-            android:background="#242F3E" />
-
-        <!-- Real-time User Voice / Jarvis Response text -->
-        <TextView
-            android:id="@+id/txt_content"
+        <!-- STATE 2: Answer Ready -->
+        <LinearLayout
+            android:id="@+id/section_answer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="44dp"
-            android:text="Listening to your voice..."
-            android:textColor="#E0E6ED"
-            android:textSize="15sp"
-            android:lineSpacingExtra="3dp"
-            android:maxLines="6" />
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/txt_query"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:textColor="#8F9BB8"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/txt_content"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:lineSpacingExtra="3dp"
+                android:maxLines="5"
+                android:ellipsize="end"
+                android:textColor="#EDF4FF"
+                android:textSize="16sp" />
+
+            <!-- Actions: Open Astra | Follow-up Mic | Done -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/btn_open_app"
+                    android:layout_width="0dp"
+                    android:layout_height="46dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_pill_outline"
+                    android:gravity="center"
+                    android:text="Open Astra"
+                    android:textColor="#EDF4FF"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <ImageView
+                    android:id="@+id/btn_followup_mic"
+                    android:layout_width="46dp"
+                    android:layout_height="46dp"
+                    android:layout_marginStart="12dp"
+                    android:background="@drawable/bg_mic_circle_white"
+                    android:contentDescription="Ask follow-up"
+                    android:padding="11dp"
+                    android:src="@android:drawable/ic_btn_speak_now"
+                    android:tint="#0A0F24" />
+
+                <TextView
+                    android:id="@+id/btn_done"
+                    android:layout_width="wrap_content"
+                    android:layout_height="46dp"
+                    android:layout_marginStart="8dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:gravity="center"
+                    android:minWidth="52dp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:text="Done"
+                    android:textColor="#8F9BB8"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
 
     </LinearLayout>
 </FrameLayout>

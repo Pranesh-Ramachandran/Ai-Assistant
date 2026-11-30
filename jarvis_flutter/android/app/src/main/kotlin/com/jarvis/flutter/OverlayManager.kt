@@ -19,11 +19,12 @@ import android.view.WindowManager
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 
 /**
- * OverlayManager — Manages the Siri / Gemini style floating bottom-sheet window
- * drawn directly over any active app using WindowManager.TYPE_APPLICATION_OVERLAY.
+ * OverlayManager — Compact dark-navy bottom-sheet overlay drawn over other apps
+ * when ASTRA wakes in the background.
  */
 class OverlayManager private constructor(private val context: Context) {
 
@@ -44,22 +45,28 @@ class OverlayManager private constructor(private val context: Context) {
     private var overlayView: View? = null
     private var isShowing = false
     private var hideRunnable: Runnable? = null
+    private var userInteracted = false
 
     // UI elements
-    private var txtTitle: TextView? = null
-    private var txtStatus: TextView? = null
-    private var txtContent: TextView? = null
-    private var imgOrb: View? = null
-    private var btnClose: ImageView? = null
-    private var btnOpenApp: ImageView? = null
     private var overlayCard: View? = null
+    private var sectionListening: LinearLayout? = null
+    private var sectionAnswer: LinearLayout? = null
+    private var imgAstraMark: ImageView? = null
+    private var txtStatus: TextView? = null
+    private var txtQuery: TextView? = null
+    private var txtContent: TextView? = null
+    private var layoutWaveform: LinearLayout? = null
+    private var waveBars: List<View> = emptyList()
+    private var btnClose: ImageView? = null
+    private var btnOpenApp: View? = null
+    private var btnFollowUpMic: ImageView? = null
+    private var btnDone: View? = null
 
     var onOpenAppRequested: (() -> Unit)? = null
+    var onFollowUpMicRequested: (() -> Unit)? = null
     var onDismissed: (() -> Unit)? = null
 
-    fun hasPermission(): Boolean {
-        return Settings.canDrawOverlays(context)
-    }
+    fun hasPermission(): Boolean = Settings.canDrawOverlays(context)
 
     fun requestPermission() {
         if (!hasPermission()) {
@@ -73,18 +80,15 @@ class OverlayManager private constructor(private val context: Context) {
         }
     }
 
-    /**
-     * Show the floating bottom-sheet overlay with slide-up animation.
-     */
-    fun showOverlay(state: String = "listening", initialText: String = "Listening to your voice...") {
+    fun showOverlay(state: String = "listening", initialText: String = "Listening...") {
         if (!hasPermission()) return
-        // Do not display system overlay when app is already open and in the foreground!
         if (MainActivity.isAppInForeground) return
 
         mainHandler.post {
             if (MainActivity.isAppInForeground) return@post
             hideRunnable?.let { mainHandler.removeCallbacks(it) }
             hideRunnable = null
+            userInteracted = false
 
             if (isShowing && overlayView != null) {
                 overlayCard?.animate()?.setListener(null)?.cancel()
@@ -100,17 +104,34 @@ class OverlayManager private constructor(private val context: Context) {
                 overlayView = view
 
                 overlayCard = view.findViewById(R.id.overlay_card)
-                txtTitle = view.findViewById(R.id.txt_title)
+                sectionListening = view.findViewById(R.id.section_listening)
+                sectionAnswer = view.findViewById(R.id.section_answer)
+                imgAstraMark = view.findViewById(R.id.img_astra_mark)
                 txtStatus = view.findViewById(R.id.txt_status)
+                txtQuery = view.findViewById(R.id.txt_query)
                 txtContent = view.findViewById(R.id.txt_content)
-                imgOrb = view.findViewById(R.id.img_orb)
+                layoutWaveform = view.findViewById(R.id.layout_waveform)
+                waveBars = listOfNotNull(
+                    view.findViewById(R.id.wave_1),
+                    view.findViewById(R.id.wave_2),
+                    view.findViewById(R.id.wave_3),
+                    view.findViewById(R.id.wave_4),
+                    view.findViewById(R.id.wave_5),
+                    view.findViewById(R.id.wave_6),
+                    view.findViewById(R.id.wave_7),
+                )
                 btnClose = view.findViewById(R.id.btn_close)
                 btnOpenApp = view.findViewById(R.id.btn_open_app)
+                btnFollowUpMic = view.findViewById(R.id.btn_followup_mic)
+                btnDone = view.findViewById(R.id.btn_done)
 
-                btnClose?.setOnClickListener {
+                val dismissAction = {
                     hideOverlay()
                     onDismissed?.invoke()
                 }
+
+                btnClose?.setOnClickListener { dismissAction() }
+                btnDone?.setOnClickListener { dismissAction() }
 
                 btnOpenApp?.setOnClickListener {
                     hideOverlay()
@@ -123,11 +144,47 @@ class OverlayManager private constructor(private val context: Context) {
                     }
                 }
 
+                btnFollowUpMic?.setOnClickListener {
+                    cancelAutoHide()
+                    updateOverlay("listening", "Listening...")
+                    if (onFollowUpMicRequested != null) {
+                        onFollowUpMicRequested?.invoke()
+                    } else {
+                        FreeWakeWordManager.getInstance(context).triggerBackgroundFollowUp()
+                    }
+                }
+
+                // Swipe-down to dismiss + touch cancels auto-dismiss
+                var downY = 0f
+                overlayCard?.setOnTouchListener { _, event ->
+                    when (event.action) {
+                        MotionEvent.ACTION_DOWN -> {
+                            downY = event.rawY
+                            cancelAutoHide()
+                            false
+                        }
+                        MotionEvent.ACTION_MOVE -> {
+                            val dy = (event.rawY - downY).coerceAtLeast(0f)
+                            overlayCard?.translationY = dy
+                            dy > 12f
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            val dy = event.rawY - downY
+                            if (dy > 110f) {
+                                dismissAction()
+                            } else {
+                                overlayCard?.animate()?.translationY(0f)?.setDuration(150)?.start()
+                            }
+                            false
+                        }
+                        else -> false
+                    }
+                }
+
                 // Dismiss on outside touch
                 view.setOnTouchListener { _, event ->
                     if (event.action == MotionEvent.ACTION_OUTSIDE) {
-                        hideOverlay()
-                        onDismissed?.invoke()
+                        dismissAction()
                         true
                     } else {
                         false
@@ -149,83 +206,102 @@ class OverlayManager private constructor(private val context: Context) {
                     layoutType,
                     WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                             WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                            WindowManager.LayoutParams.FLAG_DIM_BEHIND or
                             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                     PixelFormat.TRANSLUCENT
                 ).apply {
                     gravity = Gravity.BOTTOM
                     y = 0
+                    dimAmount = 0.45f
                 }
 
                 windowManager.addView(view, params)
                 isShowing = true
 
                 // Slide up enter animation
-                overlayCard?.translationY = 500f
+                overlayCard?.translationY = 450f
                 overlayCard?.alpha = 0f
                 overlayCard?.animate()
                     ?.translationY(0f)
                     ?.alpha(1f)
-                    ?.setDuration(280)
+                    ?.setDuration(260)
                     ?.setInterpolator(DecelerateInterpolator())
                     ?.start()
-
             } catch (e: Exception) {
                 e.printStackTrace()
             }
         }
     }
 
-    /**
-     * Update the overlay text and state colors in real time.
-     */
-    fun updateOverlay(state: String? = null, text: String? = null, amplitude: Float? = null) {
+    private fun cancelAutoHide() {
+        userInteracted = true
+        hideRunnable?.let { mainHandler.removeCallbacks(it) }
+        hideRunnable = null
+    }
+
+    fun updateOverlay(
+        state: String? = null,
+        text: String? = null,
+        amplitude: Float? = null,
+        query: String? = null,
+    ) {
         if (!isShowing || overlayView == null) return
 
         mainHandler.post {
-            hideRunnable?.let { mainHandler.removeCallbacks(it) }
-
-            if (text != null && text.isNotEmpty()) {
-                txtContent?.text = text
-            }
-
             if (state != null) {
                 when (state.lowercase()) {
                     "listening" -> {
-                        txtStatus?.text = "LISTENING..."
-                        txtStatus?.setTextColor(Color.parseColor("#00E5FF"))
-                        imgOrb?.animate()?.scaleX(1.1f)?.scaleY(1.1f)?.setDuration(200)?.start()
+                        cancelAutoHide()
+                        userInteracted = false
+                        sectionListening?.visibility = View.VISIBLE
+                        sectionAnswer?.visibility = View.GONE
+                        layoutWaveform?.visibility = View.VISIBLE
+                        txtStatus?.text = "Listening..."
+                        txtStatus?.setTextColor(Color.parseColor("#FFC857"))
                     }
                     "processing", "thinking" -> {
-                        txtStatus?.text = "THINKING..."
-                        txtStatus?.setTextColor(Color.parseColor("#B388FF"))
-                        imgOrb?.animate()?.scaleX(0.95f)?.scaleY(0.95f)?.setDuration(200)?.start()
+                        sectionListening?.visibility = View.VISIBLE
+                        sectionAnswer?.visibility = View.GONE
+                        layoutWaveform?.visibility = View.INVISIBLE
+                        txtStatus?.text = if (!text.isNullOrBlank()) text else "Thinking..."
+                        txtStatus?.setTextColor(Color.parseColor("#8FA8FF"))
+                        imgAstraMark?.animate()?.rotationBy(180f)?.setDuration(550)?.start()
                     }
-                    "speaking" -> {
-                        txtStatus?.text = "ASTRA SPEAKING"
-                        txtStatus?.setTextColor(Color.parseColor("#00E676"))
-                    }
-                    "idle", "done" -> {
-                        txtStatus?.text = "STANDBY"
-                        txtStatus?.setTextColor(Color.parseColor("#90A4AE"))
+                    "speaking", "answer", "done" -> {
+                        sectionListening?.visibility = View.GONE
+                        sectionAnswer?.visibility = View.VISIBLE
+                        if (!query.isNullOrBlank()) {
+                            txtQuery?.text = query
+                            txtQuery?.visibility = View.VISIBLE
+                        } else {
+                            txtQuery?.visibility = View.GONE
+                        }
+                        if (!text.isNullOrBlank()) {
+                            txtContent?.text = text
+                        }
                     }
                 }
+            } else if (!text.isNullOrBlank() && sectionAnswer?.visibility == View.VISIBLE) {
+                txtContent?.text = text
             }
 
-            if (amplitude != null && amplitude > 0.05f) {
-                val scale = 1.0f + (amplitude.coerceIn(0f, 1f) * 0.35f)
-                imgOrb?.scaleX = scale
-                imgOrb?.scaleY = scale
+            if (amplitude != null && sectionListening?.visibility == View.VISIBLE) {
+                val norm = amplitude.coerceIn(0.05f, 1.0f)
+                val factors = floatArrayOf(0.45f, 0.75f, 1.0f, 0.65f, 1.0f, 0.75f, 0.45f)
+                waveBars.forEachIndexed { idx, bar ->
+                    val targetScale = 0.4f + norm * factors[idx % factors.size] * 1.15f
+                    bar.scaleY = targetScale
+                }
             }
         }
     }
 
-    /**
-     * Hide the overlay with a smooth slide-down animation.
-     */
     fun hideOverlay(delayMs: Long = 0) {
+        if (delayMs > 0 && userInteracted) return
         hideRunnable?.let { mainHandler.removeCallbacks(it) }
 
         hideRunnable = Runnable {
+            if (delayMs > 0 && userInteracted) return@Runnable
             val view = overlayView ?: return@Runnable
             if (!isShowing) {
                 cleanupView(view)
@@ -237,7 +313,7 @@ class OverlayManager private constructor(private val context: Context) {
             if (card != null) {
                 card.animate()?.setListener(null)?.cancel()
                 card.animate()
-                    ?.translationY(500f)
+                    ?.translationY(450f)
                     ?.alpha(0f)
                     ?.setDuration(220)
                     ?.setInterpolator(AccelerateInterpolator())
@@ -266,6 +342,8 @@ class OverlayManager private constructor(private val context: Context) {
         if (overlayView === view) {
             overlayView = null
             overlayCard = null
+            sectionListening = null
+            sectionAnswer = null
             isShowing = false
         }
     }

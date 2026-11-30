@@ -810,7 +810,7 @@ def _handle_wake_verify(handler: BaseHTTPRequestHandler) -> None:
             if not t:
                 return False
             low = t.lower().strip()
-            wake_pattern = r'\b(astra|hey\s*astra|hi\s*astra|ok\s*astra|hello\s*astra|astral|astro|astha|extra)\b'
+            wake_pattern = r'\b(astra|hey\s*astra|hi\s*astra|ok\s*astra|hello\s*astra|astral|astro|astha|extra|ashtra|hastra|aastra|heystra|hey\s*star|hi\s*star|aster|esther)\b'
             return bool(re.search(wake_pattern, low))
 
         # Local Vosk STT (Fast offline: ~200ms)

@@ -24,8 +24,7 @@ import '../models/device_info.dart';
 import '../services/glyph_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/chat_list.dart';
-import '../widgets/input_bar.dart';
-import '../widgets/mic_button.dart';
+import '../widgets/astra_bottom_dock.dart';
 import '../widgets/status_bar_widget.dart';
 import '../widgets/astra_mark.dart';
 import '../services/location_service.dart';
@@ -333,43 +332,14 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
           ),
         ],
       ),
-      bottomNavigationBar: Container(
-        decoration: const BoxDecoration(
-          color: AppTheme.bgCard,
-          border: Border(top: BorderSide(color: AppTheme.divider, width: 1)),
+      bottomNavigationBar: AstraBottomDock(
+        selectedTab: _selectedTab,
+        onSelectTab: (idx) => setState(() => _selectedTab = idx),
+        onMicTap: () => _handleMicAction(
+          context.read<ChatProvider>(),
+          context.read<VoiceProvider>(),
         ),
-        child: NavigationBar(
-          height: 66,
-          backgroundColor: AppTheme.bgCard,
-          indicatorColor: AppTheme.accentBlue.withOpacity(0.18),
-          selectedIndex: _selectedTab,
-          onDestinationSelected: (idx) {
-            HapticFeedback.selectionClick();
-            setState(() => _selectedTab = idx);
-          },
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.auto_awesome_outlined, color: AppTheme.textSecondary),
-              selectedIcon: Icon(Icons.auto_awesome, color: AppTheme.textPrimary),
-              label: 'Talk',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.description_outlined, color: AppTheme.textSecondary),
-              selectedIcon: Icon(Icons.description_rounded, color: AppTheme.textPrimary),
-              label: 'Docs',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.devices_outlined, color: AppTheme.textSecondary),
-              selectedIcon: Icon(Icons.devices_rounded, color: AppTheme.textPrimary),
-              label: 'Devices',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.tune_outlined, color: AppTheme.textSecondary),
-              selectedIcon: Icon(Icons.tune_rounded, color: AppTheme.textPrimary),
-              label: 'Settings',
-            ),
-          ],
-        ),
+        onMessageSent: _scrollToBottom,
       ),
     );
   }
@@ -461,8 +431,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
               ),
             ),
           ),
-          _buildInputArea(),
-          const SizedBox(height: 10),
         ],
       ),
     );
@@ -920,71 +888,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       child: SettingsSheet(
         rootNavigator: Navigator.of(context),
       ),
-    );
-  }
-
-  // ── Input area ─────────────────────────────────────────────────────────────
-  Widget _buildInputArea() {
-    return Consumer2<ChatProvider, VoiceProvider>(
-      builder: (ctx, chat, voice, _) {
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              // Text input bar
-              Expanded(
-                child: InputBar(
-                  onSubmit: (text, attachment) {
-                    setState(() => _showChat = true);
-                    if (attachment != null) {
-                      chat.sendDocument(
-                        filename: attachment.name,
-                        bytes: attachment.bytes,
-                        query: text.isNotEmpty ? text : null,
-                      );
-                    } else {
-                      chat.sendMessage(text);
-                    }
-                    _scrollToBottom();
-                  },
-                  enabled: !chat.isLoading && chat.connected,
-                ),
-              ),
-              const SizedBox(width: 10),
-
-              // Mic button
-              MicButton(
-                state: voice.state,
-                isSpeaking: chat.isSpeaking,
-                isConnected: chat.connected,
-                onTap: () async {
-                  if (chat.isSpeaking) {
-                    // Tap stop button: cleanly interrupt speech
-                    await chat.stopSpeaking();
-                    if (PorcupineService().isInitialized) {
-                      await PorcupineService().start();
-                    }
-                    return;
-                  }
-                  if (voice.isActive) {
-                    await voice.userToggleListening();
-                    if (PorcupineService().isInitialized) {
-                      await PorcupineService().start();
-                    } else {
-                      await FreeWakeWordService().start();
-                    }
-                  } else {
-                    await PorcupineService().stop();
-                    await FreeWakeWordService().stop();
-                    await voice.userToggleListening();
-                  }
-                },
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 }

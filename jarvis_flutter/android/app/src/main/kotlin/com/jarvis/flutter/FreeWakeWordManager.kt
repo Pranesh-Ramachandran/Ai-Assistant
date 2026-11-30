@@ -72,6 +72,18 @@ class FreeWakeWordManager private constructor(private val context: Context) {
     fun isListening(): Boolean = isRunning.get()
     fun isBusy(): Boolean = isCapturingCommand.get() || isAwaitingCommandCapture.get()
 
+    fun triggerBackgroundFollowUp() {
+        if (!isRunning.get()) {
+            start()
+        }
+        synchronized(preCommandLock) {
+            preCommandBuffer.clear()
+        }
+        isAwaitingCommandCapture.set(false)
+        isCapturingCommand.set(true)
+        log("CMD", "Follow-up mic tapped on background overlay — capturing command...")
+    }
+
     fun setServerUrl(url: String) {
         if (url.isNotBlank()) {
             configuredServerUrl = url.trimEnd('/')
@@ -424,6 +436,8 @@ class FreeWakeWordManager private constructor(private val context: Context) {
                         sum += cmdChunk[i] * cmdChunk[i]
                     }
                     val rms = Math.sqrt(sum / n)
+                    val normAmp = ((rms - 10.0) / 180.0).toFloat().coerceIn(0.08f, 1.0f)
+                    OverlayManager.getInstance(context).updateOverlay(amplitude = normAmp)
                     if (rms > threshold) {
                         speechStarted = true
                         silentChunks = 0
@@ -493,7 +507,11 @@ class FreeWakeWordManager private constructor(private val context: Context) {
                 log("CMD", "Background STT: '$transcript' -> '$reply'")
                 if (reply.isNotBlank()) {
                     mainHandler.post {
-                        OverlayManager.getInstance(context).updateOverlay("speaking", reply)
+                        OverlayManager.getInstance(context).updateOverlay(
+                            state = "speaking",
+                            text = reply,
+                            query = transcript,
+                        )
                         onBackgroundCommandResult?.invoke(transcript, reply)
                     }
                     return

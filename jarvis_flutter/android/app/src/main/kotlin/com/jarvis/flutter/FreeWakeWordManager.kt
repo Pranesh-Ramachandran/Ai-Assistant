@@ -320,8 +320,8 @@ class FreeWakeWordManager private constructor(private val context: Context) {
                     val url = URL("$baseUrl/api/wake/verify")
                     val conn = (url.openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"
-                        connectTimeout = if (baseUrl.contains("127.0.0.1")) 350 else 600
-                        readTimeout = 2500
+                        connectTimeout = if (baseUrl.contains("127.0.0.1")) 350 else 800
+                        readTimeout = 4000
                         doOutput = true
                         setRequestProperty("Content-Type", "application/json")
                     }

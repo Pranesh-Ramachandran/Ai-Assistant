@@ -791,11 +791,14 @@ def _handle_wake_verify(handler: BaseHTTPRequestHandler) -> None:
         conf = 0.0
         audio_float = np.frombuffer(raw_bytes, dtype=np.int16).astype(np.float32) / 32768.0
 
-        # Far-field software AGC boost: normalize quiet audio from 5-10 meters
+        # AGC normalization: boost quiet far-field audio, and attenuate clipped loud audio
         peak = float(np.max(np.abs(audio_float))) if len(audio_float) > 0 else 0.0
         if 0.003 < peak < 0.40:
             gain = min(6.0, 0.70 / peak)
             audio_float = np.clip(audio_float * gain, -1.0, 1.0)
+            raw_bytes = (audio_float * 32767.0).astype(np.int16).tobytes()
+        elif peak > 0.90:
+            audio_float = np.clip(audio_float * (0.78 / peak), -1.0, 1.0)
             raw_bytes = (audio_float * 32767.0).astype(np.int16).tobytes()
 
         try:
@@ -847,8 +850,8 @@ def _handle_wake_verify(handler: BaseHTTPRequestHandler) -> None:
             except Exception as _oww_err:
                 logger.debug("[WakeVerify] openWakeWord skipped: %s", _oww_err)
 
-        # Cloud STT fallback (check ALL alternative candidates via show_all=True)
-        if not wake_match:
+        # Cloud STT fallback (single fast en-IN check only when real speech energy is present)
+        if not wake_match and peak > 0.04:
             audio_data = sr.AudioData(raw_bytes, sample_rate, 2)
             candidates = []
             try:
@@ -860,15 +863,6 @@ def _handle_wake_verify(handler: BaseHTTPRequestHandler) -> None:
                     candidates = [res_all]
             except Exception:
                 pass
-
-            if not candidates:
-                recognizer = sr.Recognizer()
-                try:
-                    t_us = recognizer.recognize_google(audio_data, language="en-US")
-                    if t_us:
-                        candidates = [t_us]
-                except Exception:
-                    pass
 
             for cand in candidates:
                 if _check_wake_text(cand):

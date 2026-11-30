@@ -1052,7 +1052,7 @@ _SIMPLE_RULES = {
     ("bye", "goodbye", "exit", "see you"):
         lambda: "Goodbye. I'll be here when you need me.",
     ("who are you", "what are you", "your name", "what's your name"):
-        lambda: "I'm JARVIS \u2014 your AI assistant.",
+        lambda: "I'm ASTRA \u2014 your AI assistant.",
     ("how are you", "how are you doing", "how's it going", "you okay"):
         lambda: "I'm doing great! Ready to help. What can I do for you?",
     ("what's up", "whats up", "what up", "yo"):
@@ -1526,7 +1526,7 @@ def _attempt_offline_answer(query: str) -> Optional[str]:
         r"(how|what).+(python|code|program)":
             "Python is great for beginners and experts. Want to learn? I can guide you when I'm back online.",
         r"(who|what) (are|is) you":
-            "I'm JARVIS, your AI assistant. I'm here to help with whatever you need.",
+            "I'm ASTRA, your AI assistant. I'm here to help with whatever you need.",
     }
     
     for pattern, answer in patterns.items():

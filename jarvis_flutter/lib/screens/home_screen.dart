@@ -281,10 +281,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
       debugPrint('[HomeScreen] App in background — ensuring Background Foreground Service is listening');
-      FreeWakeWordService().startService(announce: true);
-    } else if (state == AppLifecycleState.inactive) {
       FreeWakeWordService().startService();
     } else if (state == AppLifecycleState.resumed) {
       debugPrint('[HomeScreen] App resumed — ensuring Wake-Word KWS active');

@@ -123,7 +123,8 @@ class MainActivity : FlutterFragmentActivity() {
                     result.success(freeWakeWordManager.isListening() || WakeWordService.isRunning)
                 }
                 "startService" -> {
-                    startWakeWordService()
+                    val announce = call.argument<Boolean>("announce") ?: false
+                    startWakeWordService(announce = announce)
                     result.success(true)
                 }
                 "stopService" -> {
@@ -269,9 +270,11 @@ class MainActivity : FlutterFragmentActivity() {
             }
     }
 
-    private fun startWakeWordService() {
+    private fun startWakeWordService(announce: Boolean = false) {
         try {
-            val intent = Intent(this, WakeWordService::class.java)
+            val intent = Intent(this, WakeWordService::class.java).apply {
+                if (announce) action = "com.jarvis.flutter.ANNOUNCE_BACKGROUND"
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(intent)
             } else {

@@ -71,12 +71,12 @@ class WakeWordService : Service() {
                         override fun onStart(utteranceId: String?) {}
                         override fun onDone(utteranceId: String?) {
                             mainHandler.post {
-                                overlayManager?.hideOverlay(2200)
+                                handleTtsUtteranceDone(utteranceId ?: "")
                             }
                         }
                         override fun onError(utteranceId: String?) {
                             mainHandler.post {
-                                overlayManager?.hideOverlay(2200)
+                                overlayManager?.hideOverlay(1500)
                             }
                         }
                     })
@@ -85,9 +85,65 @@ class WakeWordService : Service() {
         } catch (_: Exception) {}
     }
 
+    private var lastBackgroundAnnounceAt: Long = 0L
+
+    private fun handleTtsUtteranceDone(utteranceId: String) {
+        when {
+            utteranceId.startsWith("astra_reply_") -> {
+                if (!MainActivity.isAppInForeground && overlayManager?.isShowing() == true) {
+                    val prompt = "Sir, you need anything else?"
+                    overlayManager?.updateOverlay(state = "speaking", text = prompt)
+                    if (ttsReady) {
+                        tts?.speak(prompt, TextToSpeech.QUEUE_FLUSH, null, "astra_followup_prompt_${System.currentTimeMillis()}")
+                    } else {
+                        overlayManager?.updateOverlay(state = "listening", text = "Listening...")
+                        freeWakeWordManager?.triggerBackgroundFollowUp(5000L)
+                    }
+                } else {
+                    overlayManager?.hideOverlay(1800)
+                }
+            }
+            utteranceId.startsWith("astra_followup_prompt_") -> {
+                if (!MainActivity.isAppInForeground && overlayManager?.isShowing() == true) {
+                    overlayManager?.updateOverlay(state = "listening", text = "Listening...")
+                    freeWakeWordManager?.triggerBackgroundFollowUp(5000L)
+                }
+            }
+            utteranceId.startsWith("astra_goodbye_") -> {
+                overlayManager?.hideOverlay(400)
+            }
+            else -> {
+                overlayManager?.hideOverlay(1800)
+            }
+        }
+    }
+
+    private fun speakStandbySignoff(showOnOverlay: Boolean) {
+        val now = System.currentTimeMillis()
+        if (now - lastBackgroundAnnounceAt < 6000L) return
+        lastBackgroundAnnounceAt = now
+
+        val msg = "Call Astra any moment you need help, sir."
+        if (showOnOverlay && overlayManager?.isShowing() == true) {
+            overlayManager?.updateOverlay(state = "speaking", text = msg)
+        }
+        if (ttsReady) {
+            tts?.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "astra_goodbye_$now")
+        } else if (showOnOverlay) {
+            overlayManager?.hideOverlay(1200)
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (freeWakeWordManager == null) {
             startWakeDetection()
+        }
+        if (intent?.action == "com.jarvis.flutter.ANNOUNCE_BACKGROUND") {
+            mainHandler.postDelayed({
+                if (!MainActivity.isAppInForeground && overlayManager?.isShowing() != true) {
+                    speakStandbySignoff(showOnOverlay = false)
+                }
+            }, 350L)
         }
         return START_STICKY
     }
@@ -98,14 +154,28 @@ class WakeWordService : Service() {
                 onWakeWordDetected = { transcript ->
                     handleWakeDetected(transcript)
                 }
+                onBackgroundFollowUpTimeout = {
+                    mainHandler.post {
+                        speakStandbySignoff(showOnOverlay = true)
+                    }
+                }
                 onBackgroundCommandResult = { transcript, reply ->
                     mainHandler.post {
                         try {
+                            val clean = transcript.trim().lowercase().replace(Regex("[^a-z\\s']"), "")
+                            val isDismissal = clean in setOf(
+                                "no", "nope", "nothing", "none", "no thanks", "no thank you",
+                                "that's all", "thats all", "i'm good", "im good", "done", "bye", "cancel", "stop"
+                            )
+                            if (isDismissal) {
+                                speakStandbySignoff(showOnOverlay = true)
+                                return@post
+                            }
                             if (transcript.isNotBlank()) {
                                 executeBackgroundDeviceActionIfAny(transcript)
                             }
                             if (ttsReady && reply.isNotBlank()) {
-                                tts?.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "astra_bg_${System.currentTimeMillis()}")
+                                tts?.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "astra_reply_${System.currentTimeMillis()}")
                             } else if (reply.isNotBlank()) {
                                 overlayManager?.hideOverlay(2500)
                             }

@@ -62,9 +62,11 @@ class FreeWakeWordService extends ChangeNotifier {
     }
   }
 
-  Future<bool> startService() async {
+  Future<bool> startService({bool announce = false}) async {
     try {
-      final ok = await _channel.invokeMethod<bool>('startService') ?? false;
+      final ok = await _channel.invokeMethod<bool>('startService', {
+        'announce': announce,
+      }) ?? false;
       return ok;
     } catch (_) {
       return false;

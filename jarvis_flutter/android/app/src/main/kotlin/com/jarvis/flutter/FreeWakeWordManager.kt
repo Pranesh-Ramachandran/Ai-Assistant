@@ -53,6 +53,10 @@ class FreeWakeWordManager private constructor(private val context: Context) {
     private val isVerifying = AtomicBoolean(false)
     private val isAwaitingCommandCapture = AtomicBoolean(false)
     private val isCapturingCommand = AtomicBoolean(false)
+    @Volatile
+    private var commandNoSpeechTimeoutMs: Long = 3000L
+    @Volatile
+    private var isFollowUpCapture: Boolean = false
     private val preCommandLock = Any()
     private val preCommandBuffer = ArrayList<Short>(SAMPLE_RATE * 2)
     private var audioRecord: AudioRecord? = null
@@ -67,21 +71,24 @@ class FreeWakeWordManager private constructor(private val context: Context) {
 
     var onWakeWordDetected: ((transcript: String) -> Unit)? = null
     var onBackgroundCommandResult: ((transcript: String, reply: String) -> Unit)? = null
+    var onBackgroundFollowUpTimeout: (() -> Unit)? = null
     var onLogMessage: ((tag: String, msg: String) -> Unit)? = null
 
     fun isListening(): Boolean = isRunning.get()
     fun isBusy(): Boolean = isCapturingCommand.get() || isAwaitingCommandCapture.get()
 
-    fun triggerBackgroundFollowUp() {
+    fun triggerBackgroundFollowUp(noSpeechTimeoutMs: Long = 5000L) {
         if (!isRunning.get()) {
             start()
         }
         synchronized(preCommandLock) {
             preCommandBuffer.clear()
         }
+        commandNoSpeechTimeoutMs = noSpeechTimeoutMs
+        isFollowUpCapture = true
         isAwaitingCommandCapture.set(false)
         isCapturingCommand.set(true)
-        log("CMD", "Follow-up mic tapped on background overlay — capturing command...")
+        log("CMD", "Follow-up listening active for ${noSpeechTimeoutMs}ms...")
     }
 
     fun setServerUrl(url: String) {
@@ -400,6 +407,10 @@ class FreeWakeWordManager private constructor(private val context: Context) {
         var speechStarted = false
         var silentChunks = 0
         val threshold = Math.max(18.0, noiseFloor * 1.15)
+        val noSpeechTimeout = commandNoSpeechTimeoutMs
+        val wasFollowUp = isFollowUpCapture
+        commandNoSpeechTimeoutMs = 3000L
+        isFollowUpCapture = false
 
         try {
             // Prepend audio buffered during the 300ms await window so command start isn't clipped
@@ -426,7 +437,7 @@ class FreeWakeWordManager private constructor(private val context: Context) {
             while (isRunning.get() && isCapturingCommand.get()) {
                 val elapsed = System.currentTimeMillis() - startMs
                 if (elapsed > 6500L) break // max 6.5s command
-                if (!speechStarted && elapsed > 3000L) break // no speech within 3.0s
+                if (!speechStarted && elapsed > noSpeechTimeout) break // no speech within timeout
 
                 val n = recorder.read(cmdChunk, 0, cmdChunk.size)
                 if (n > 0) {
@@ -461,10 +472,14 @@ class FreeWakeWordManager private constructor(private val context: Context) {
         }
 
         if (!speechStarted || captured.size < SAMPLE_RATE / 3) {
-            log("CMD", "No background command speech detected (speechStarted=$speechStarted, samples=${captured.size}).")
+            log("CMD", "No background command speech detected (speechStarted=$speechStarted, samples=${captured.size}, followUp=$wasFollowUp).")
             mainHandler.post {
-                OverlayManager.getInstance(context).hideOverlay(600)
-                onBackgroundCommandResult?.invoke("", "")
+                if (wasFollowUp && onBackgroundFollowUpTimeout != null) {
+                    onBackgroundFollowUpTimeout?.invoke()
+                } else {
+                    OverlayManager.getInstance(context).hideOverlay(600)
+                    onBackgroundCommandResult?.invoke("", "")
+                }
             }
             return
         }

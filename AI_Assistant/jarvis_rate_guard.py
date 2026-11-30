@@ -17,14 +17,14 @@ LIMITS = {
     "groq": {
         "rpm": 30,           # requests per minute
         "rpd": 14_400,       # requests per day
-        "rph": int(os.getenv("JARVIS_GROQ_HOURLY_LIMIT", "3")),
+        "rph": int(os.getenv("JARVIS_GROQ_HOURLY_LIMIT", "120")),
         "warn_pct": 0.75,    # warn at 75%
         "strict_pct": 0.90,  # strict mode at 90%
     },
     "gemini": {
         "rpm": 15,
         "rpd": 1_500,
-        "rph": int(os.getenv("JARVIS_GEMINI_HOURLY_LIMIT", "1")),
+        "rph": int(os.getenv("JARVIS_GEMINI_HOURLY_LIMIT", "60")),
         "warn_pct": 0.75,
         "strict_pct": 0.90,
     },

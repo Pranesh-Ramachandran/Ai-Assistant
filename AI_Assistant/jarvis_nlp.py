@@ -261,11 +261,11 @@ class JarvisNLP:
             device = (entities.get("device") or ["lights"])[0]
             color = (entities.get("color") or [None])[0]
 
-            if "off" in text:
+            if re.search(r'\boff\b', text):
                 return f"Okay, turning the {device} off."
             if color:
                 return f"Okay, setting the {device} to {color}."
-            if any(word in text for word in ("bright", "brighter", "dim", "dimmer")):
+            if any(re.search(r'\b' + word + r'\b', text) for word in ("bright", "brighter", "dim", "dimmer")):
                 return f"Sure, adjusting the {device}."
             return f"Okay, updating the {device} settings."
 

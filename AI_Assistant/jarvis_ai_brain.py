@@ -1769,7 +1769,10 @@ def ask(user_input: str, personality: str = "default") -> str:
 
     # ── 7. Validate weather responses — if query was about weather but response looks generic, fetch weather ──
     text_lower = text.lower()
-    is_weather_query = any(w in text_lower for w in ("weather", "temperature", "rain", "storm", "cloudy", "sunny", "forecast", "conditions"))
+    is_weather_query = any(
+        re.search(r'\b' + w + r'\b', text_lower)
+        for w in ("weather", "temperature", "rain", "storm", "cloudy", "sunny", "forecast")
+    )
     response_lower = (response or "").lower()
     has_weather_info = any(w in response_lower for w in ("temperature", "rain", "cloud", "wind", "sunny", "clear", "°", "partly", "weather"))
     
@@ -1783,7 +1786,10 @@ def ask(user_input: str, personality: str = "default") -> str:
             print(f"[Weather fallback error] {e}")
 
     # ── 7b. Validate novel/general queries — if LLM response is empty or too vague, retry ──
-    is_tool_query = any(w in text_lower for w in ("weather", "news", "time", "alarm", "light", "reminder", "temperature", "forecast", "headlines"))
+    is_tool_query = any(
+        re.search(r'\b' + w + r'\b', text_lower)
+        for w in ("weather", "news", "time", "alarm", "light", "reminder", "temperature", "forecast", "headlines")
+    )
     if not is_tool_query and response and len(response.strip()) < 4:
         # Novel query got a very vague response — likely LLM didn't understand
         print(f"[Novel query fallback] LLM response too vague ('{response}'), retrying without tools...")

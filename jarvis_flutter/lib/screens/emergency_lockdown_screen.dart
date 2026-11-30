@@ -191,7 +191,7 @@ class _EmergencyLockdownScreenState extends State<EmergencyLockdownScreen> {
 
               if (!_deactivated) ...[
                 const Text(
-                  'The JARVIS emergency protocol is currently active. '
+                  'The ASTRA emergency protocol is currently active. '
                   'Enter your recovery code to deactivate it.',
                   style: TextStyle(color: Color(0xFFCCAAAA), fontSize: 14, height: 1.6),
                 ),

@@ -100,18 +100,23 @@ class WakeWordService : Service() {
                 }
                 onBackgroundCommandResult = { transcript, reply ->
                     mainHandler.post {
-                        executeBackgroundDeviceActionIfAny(transcript)
-                        if (ttsReady && reply.isNotBlank()) {
-                            tts?.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "astra_bg_${System.currentTimeMillis()}")
-                        } else {
-                            overlayManager?.hideOverlay(2500)
-                        }
-                        // Ensure background mic loop stays active
                         try {
-                            if (freeWakeWordManager?.isListening() != true) {
-                                freeWakeWordManager?.start()
+                            if (transcript.isNotBlank()) {
+                                executeBackgroundDeviceActionIfAny(transcript)
                             }
-                        } catch (_: Exception) {}
+                            if (ttsReady && reply.isNotBlank()) {
+                                tts?.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "astra_bg_${System.currentTimeMillis()}")
+                            } else if (reply.isNotBlank()) {
+                                overlayManager?.hideOverlay(2500)
+                            }
+                        } finally {
+                            // Always ensure background mic loop stays active, even if STT failed
+                            try {
+                                if (freeWakeWordManager?.isListening() != true) {
+                                    freeWakeWordManager?.start()
+                                }
+                            } catch (_: Exception) {}
+                        }
                     }
                 }
                 start()

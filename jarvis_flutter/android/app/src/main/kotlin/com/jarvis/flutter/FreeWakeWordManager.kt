@@ -51,10 +51,11 @@ class FreeWakeWordManager private constructor(private val context: Context) {
 
     private val isRunning = AtomicBoolean(false)
     private val isVerifying = AtomicBoolean(false)
+    private val isAwaitingCommandCapture = AtomicBoolean(false)
     private val isCapturingCommand = AtomicBoolean(false)
     private var audioRecord: AudioRecord? = null
     private var recordThread: Thread? = null
-    private val executor = Executors.newSingleThreadExecutor()
+    private val executor = Executors.newFixedThreadPool(2)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var configuredServerUrl: String = "http://192.168.31.69:7890"
     @Volatile
@@ -65,6 +66,7 @@ class FreeWakeWordManager private constructor(private val context: Context) {
     var onLogMessage: ((tag: String, msg: String) -> Unit)? = null
 
     fun isListening(): Boolean = isRunning.get()
+    fun isBusy(): Boolean = isCapturingCommand.get() || isAwaitingCommandCapture.get()
 
     fun setServerUrl(url: String) {
         if (url.isNotBlank()) {
@@ -80,6 +82,8 @@ class FreeWakeWordManager private constructor(private val context: Context) {
 
     fun stop() {
         if (!isRunning.getAndSet(false)) return
+        isAwaitingCommandCapture.set(false)
+        isCapturingCommand.set(false)
         log("KWS", "Stopping silent AudioRecord wake-word loop...")
         stopAudioRecord()
         // Wait briefly for recordThread to exit AudioRecord.read() so SpeechRecognizer gets clean mic ownership
@@ -138,7 +142,6 @@ class FreeWakeWordManager private constructor(private val context: Context) {
                 var writePos = 0
 
                 val chunk = ShortArray(CHUNK_SIZE)
-                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                 var ambientRms = 20.0
                 var speechFrames = 0
                 var silenceFrames = 0
@@ -158,14 +161,6 @@ class FreeWakeWordManager private constructor(private val context: Context) {
 
                     val read = audioRecord?.read(chunk, 0, chunk.size) ?: -1
                     if (read > 0) {
-                        // Suppress wake detection while phone speakers are actively playing media (Reels, YouTube, Music)
-                        if (audioManager?.isMusicActive == true) {
-                            speechFrames = 0
-                            silenceFrames = 0
-                            inUtterance = false
-                            continue
-                        }
-
                         // Copy into circular ring buffer
                         for (i in 0 until read) {
                             ringBuffer[(writePos + i) % ringBufferSize] = chunk[i]
@@ -200,8 +195,8 @@ class FreeWakeWordManager private constructor(private val context: Context) {
                             if (inUtterance) {
                                 silenceFrames++
                                 // If silence is brief (< 250ms), keep accumulating as part of the wake phrase
-                                if (silenceFrames > 6 && speechFrames < 5) {
-                                    // Too short to be "Hey Jarvis", reset
+                                if (silenceFrames > 6 && speechFrames < 3) {
+                                    // Too short to be "Hey Astra", reset
                                     inUtterance = false
                                     speechFrames = 0
                                     silenceFrames = 0
@@ -211,15 +206,15 @@ class FreeWakeWordManager private constructor(private val context: Context) {
                             }
                         }
 
-                        // Complete wake phrase detection ("Hey Jarvis" is ~700-1100ms):
-                        // Require >= 512ms speech + >= 256ms pause so "Hey [pause] Jarvis" is NOT split at "Hey"!
+                        // Complete wake phrase detection ("Hey Astra" is ~600-900ms):
+                        // Require >= 384ms speech + >= 256ms pause so "Hey [pause] Astra" is NOT split at "Hey"!
                         val now = System.currentTimeMillis()
                         val utteranceComplete = inUtterance && (
-                            (speechFrames >= 8 && silenceFrames >= 4) ||
+                            (speechFrames >= 6 && silenceFrames >= 4) ||
                             (speechFrames >= 16)
                         )
 
-                        if (utteranceComplete && !isVerifying.get() && (now - lastVerifyTime > 600)) {
+                        if (utteranceComplete && !isVerifying.get() && !isAwaitingCommandCapture.get() && (now - lastVerifyTime > 600)) {
                             val durationMs = speechFrames * 64
                             lastVerifyTime = now
                             isVerifying.set(true)
@@ -327,11 +322,17 @@ class FreeWakeWordManager private constructor(private val context: Context) {
                     }
                 } else {
                     // Background mode: keep ForegroundService AudioRecord open and capture command directly!
-                    log("CMD", "Background mode active — capturing command via ForegroundService mic...")
+                    log("CMD", "Background mode active — showing overlay and arming command capture in 800ms...")
+                    isAwaitingCommandCapture.set(true)
                     mainHandler.post {
                         OverlayManager.getInstance(context).showOverlay("listening", "Listening to your command...")
                     }
-                    isCapturingCommand.set(true)
+                    mainHandler.postDelayed({
+                        isAwaitingCommandCapture.set(false)
+                        if (isRunning.get() && !MainActivity.isAppInForeground) {
+                            isCapturingCommand.set(true)
+                        }
+                    }, 800L)
                 }
             } else {
                 log("VAD", "No keyword match or speaker mismatch.")
@@ -350,12 +351,18 @@ class FreeWakeWordManager private constructor(private val context: Context) {
         }
         val cmdChunk = ShortArray(CHUNK_SIZE)
         val captured = ArrayList<Short>(SAMPLE_RATE * 5)
-        val startMs = System.currentTimeMillis()
         var speechStarted = false
         var silentChunks = 0
         val threshold = Math.max(28.0, noiseFloor * 1.18)
 
         try {
+            // Drain stale AudioRecord buffer (~400ms) so wake-word tail doesn't pollute command capture
+            val drainUntil = System.currentTimeMillis() + 400L
+            while (isRunning.get() && isCapturingCommand.get() && System.currentTimeMillis() < drainUntil) {
+                recorder.read(cmdChunk, 0, cmdChunk.size)
+            }
+
+            val startMs = System.currentTimeMillis()
             while (isRunning.get() && isCapturingCommand.get()) {
                 val elapsed = System.currentTimeMillis() - startMs
                 if (elapsed > 6500L) break // max 6.5s command
@@ -390,6 +397,7 @@ class FreeWakeWordManager private constructor(private val context: Context) {
             log("CMD", "No background command speech detected.")
             mainHandler.post {
                 OverlayManager.getInstance(context).hideOverlay(600)
+                onBackgroundCommandResult?.invoke("", "")
             }
             return
         }
@@ -442,6 +450,7 @@ class FreeWakeWordManager private constructor(private val context: Context) {
         }
         mainHandler.post {
             OverlayManager.getInstance(context).hideOverlay(900)
+            onBackgroundCommandResult?.invoke("", "")
         }
     }
 

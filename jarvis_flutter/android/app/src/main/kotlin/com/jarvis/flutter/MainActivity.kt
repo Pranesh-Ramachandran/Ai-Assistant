@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.OpenableColumns
 import android.provider.Settings
 import com.jarvis.flutter.channels.BatteryChannel
 import com.jarvis.flutter.channels.DeviceInfoChannel
@@ -47,9 +48,37 @@ class MainActivity : FlutterFragmentActivity() {
     private val APP_CONTROL_CHANNEL = "com.jarvis.flutter/app_control"
     private val EMERGENCY_CHANNEL = "com.jarvis.flutter/emergency"
     private val SCREEN_READER_CHANNEL = "com.jarvis.flutter/screen_reader"
+    private val SHARE_CHANNEL = "com.jarvis.flutter/share"
+
+    private var shareChannel: MethodChannel? = null
+    private var pendingSharedPayload: Map<String, Any>? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        handleShareIntent(intent, fromNewIntent = false)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShareIntent(intent, fromNewIntent = true)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SHARE_CHANNEL).apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getInitialSharedFile" -> {
+                        val payload = pendingSharedPayload
+                        pendingSharedPayload = null
+                        result.success(payload)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
 
         // Cache engine so WakeWordService can use it
         FlutterEngineCache.getInstance().put(WakeWordService.ENGINE_ID, flutterEngine)
@@ -82,9 +111,13 @@ class MainActivity : FlutterFragmentActivity() {
                     result.success(true)
                 }
                 "stopFreeWakeWord" -> {
-                    freeWakeWordManager.stop()
-                    stopService(Intent(this, WakeWordService::class.java))
-                    result.success(true)
+                    if (freeWakeWordManager.isBusy()) {
+                        result.success(false)
+                    } else {
+                        freeWakeWordManager.stop()
+                        stopService(Intent(this, WakeWordService::class.java))
+                        result.success(true)
+                    }
                 }
                 "isFreeWakeWordRunning" -> {
                     result.success(freeWakeWordManager.isListening() || WakeWordService.isRunning)
@@ -236,11 +269,6 @@ class MainActivity : FlutterFragmentActivity() {
             }
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        // Power-saving mode: Do not run persistent foreground service
-    }
-
     private fun startWakeWordService() {
         try {
             val intent = Intent(this, WakeWordService::class.java)
@@ -261,6 +289,56 @@ class MainActivity : FlutterFragmentActivity() {
                 Uri.parse("package:$packageName")
             )
             startActivity(intent)
+        }
+    }
+
+    private fun handleShareIntent(intent: Intent?, fromNewIntent: Boolean) {
+        if (intent == null || intent.action != Intent.ACTION_SEND) return
+        try {
+            val streamUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+
+            var payload: Map<String, Any>? = null
+            if (streamUri != null) {
+                val bytes = contentResolver.openInputStream(streamUri)?.use { it.readBytes() }
+                if (bytes != null && bytes.isNotEmpty()) {
+                    val name = resolveDisplayName(streamUri) ?: "shared_document"
+                    payload = mapOf("name" to name, "bytes" to bytes)
+                }
+            } else {
+                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+                if (!sharedText.isNullOrBlank()) {
+                    payload = mapOf(
+                        "name" to "shared_note.txt",
+                        "bytes" to sharedText.toByteArray(Charsets.UTF_8)
+                    )
+                }
+            }
+
+            if (payload != null) {
+                if (fromNewIntent && shareChannel != null) {
+                    shareChannel?.invokeMethod("onSharedFile", payload)
+                } else {
+                    pendingSharedPayload = payload
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun resolveDisplayName(uri: Uri): String? {
+        return try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) cursor.getString(idx) else null
+                } else null
+            }
+        } catch (_: Exception) {
+            uri.lastPathSegment
         }
     }
 

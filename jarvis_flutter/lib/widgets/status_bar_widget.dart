@@ -69,7 +69,7 @@ class _StatusBarWidgetState extends State<StatusBarWidget> {
           const SizedBox(width: 8),
           const Expanded(
             child: Text(
-              'JARVIS server offline — start it with: python jarvis_grid_server.py',
+              'ASTRA server offline — start it with: python jarvis_grid_server.py',
               style: TextStyle(
                 color: Colors.redAccent,
                 fontSize: 11,

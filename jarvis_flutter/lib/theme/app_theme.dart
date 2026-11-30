@@ -1,62 +1,63 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-/// OG JARVIS Light & Clean Theme — matches neural_grid_ui/index.html.
+/// ASTRA Dark Theme — derived from the Astra star + orbit icon palette.
 class AppTheme {
-  // ── Palette (from OG index.html) ──────────────────────────────────────────
-  static const Color bgDeep        = Color(0xFFF8FAFF);   // clean white-blue background
-  static const Color bgCard        = Color(0xFFFFFFFF);   // pure white card
-  static const Color bgSurface     = Color(0xFFEEF2FA);   // light grey-blue pill/container
-  static const Color bgElevated    = Color(0xFFF1F5F9);   // input field background
+  // ── Palette (from Astra Icon) ────────────────────────────────────────────
+  static const Color bgDeep        = Color(0xFF0A0F24);   // deep space navy
+  static const Color bgCard        = Color(0xFF121A36);   // elevated navy card
+  static const Color bgSurface     = Color(0xFF182246);   // pill/container surface
+  static const Color bgElevated    = Color(0xFF1E2A54);   // input field background
 
-  static const Color accentBlue    = Color(0xFF0284C7);   // JARVIS electric blue
-  static const Color accentCyan    = Color(0xFF0284C7);   // cyan accent
-  static const Color accentPurple  = Color(0xFF7C3AED);   // thinking purple
-  static const Color accentGreen   = Color(0xFF059669);   // speaking emerald green
-  static const Color accentRed     = Color(0xFFEF4444);   // alert red
-  static const Color accentIdle    = Color(0xFF94A3B8);   // idle slate blue
+  static const Color accentBlue    = Color(0xFF4A6BFF);   // cobalt orbit ring
+  static const Color accentCyan    = Color(0xFF70A1FF);   // bright orbital highlight
+  static const Color accentAmber   = Color(0xFFFFC857);   // warm gold orb
+  static const Color accentPurple  = Color(0xFF9D7BFF);   // thinking violet
+  static const Color accentGreen   = Color(0xFF10B981);   // speaking emerald
+  static const Color accentRed     = Color(0xFFEF4444);   // alert / emergency red
+  static const Color accentIdle    = Color(0xFF64748B);   // idle slate
 
-  static const Color userBubble    = Color(0xFFEEF2FA);   // user message bubble
-  static const Color jarvisBubble  = Color(0xFFFFFFFF);   // jarvis white bubble
+  static const Color userBubble    = Color(0xFF1C2850);   // user message bubble
+  static const Color jarvisBubble  = Color(0xFF121A36);   // astra message bubble
 
-  static const Color textPrimary   = Color(0xFF1A2540);   // dark slate primary text
-  static const Color textSecondary = Color(0xFF6B7A99);   // secondary slate text
-  static const Color textHint      = Color(0xFF94A3B8);   // hint text
+  static const Color textPrimary   = Color(0xFFEDF4FF);   // ice-white star text
+  static const Color textSecondary = Color(0xFF94A3B8);   // secondary slate text
+  static const Color textHint      = Color(0xFF64748B);   // hint text
 
-  static const Color borderGlow    = Color(0xFFDDE3F0);   // light border
-  static const Color divider       = Color(0xFFE2E8F0);
+  static const Color borderGlow    = Color(0xFF273668);   // subtle indigo border
+  static const Color divider       = Color(0xFF1D284D);
 
   // Gradient definitions
   static const LinearGradient primaryGradient = LinearGradient(
-    colors: [accentBlue, Color(0xFF0369A1)],
+    colors: [accentBlue, accentCyan],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   static const LinearGradient bgGradient = LinearGradient(
-    colors: [bgDeep, Color(0xFFEEF2FA)],
+    colors: [bgDeep, Color(0xFF0E1633)],
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
   );
 
   static ThemeData get darkTheme {
-    final base = ThemeData.light();
+    final base = ThemeData.dark();
 
     return base.copyWith(
       scaffoldBackgroundColor: bgDeep,
-      colorScheme: const ColorScheme.light(
+      colorScheme: const ColorScheme.dark(
         primary: accentBlue,
-        secondary: accentCyan,
+        secondary: accentAmber,
         surface: bgSurface,
-        onPrimary: Colors.white,
-        onSecondary: Colors.white,
+        onPrimary: textPrimary,
+        onSecondary: bgDeep,
         onSurface: textPrimary,
       ),
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.transparent,
         elevation: 0,
         centerTitle: true,
-        iconTheme: IconThemeData(color: accentBlue),
+        iconTheme: IconThemeData(color: textPrimary),
       ),
       textTheme: _buildTextTheme(base.textTheme),
       inputDecorationTheme: InputDecorationTheme(
@@ -64,25 +65,25 @@ class AppTheme {
         fillColor: bgCard,
         hintStyle: const TextStyle(color: textHint),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(18),
           borderSide: const BorderSide(color: borderGlow, width: 1),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(18),
           borderSide: const BorderSide(color: borderGlow, width: 1),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(18),
           borderSide: const BorderSide(color: accentBlue, width: 1.5),
         ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       ),
       dividerColor: divider,
       cardTheme: CardTheme(
         color: bgCard,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           side: const BorderSide(color: borderGlow, width: 1),
         ),
       ),

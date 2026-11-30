@@ -12,6 +12,7 @@ import '../providers/chat_provider.dart';
 import '../providers/voice_provider.dart';
 import '../services/jarvis_api.dart';
 import '../screens/device_pairing_screen.dart';
+import '../screens/docs_tab.dart';
 import '../screens/emergency_lockdown_screen.dart';
 import '../screens/screen_control_screen.dart';
 import '../screens/phone_context_screen.dart';
@@ -26,8 +27,7 @@ import '../widgets/chat_list.dart';
 import '../widgets/input_bar.dart';
 import '../widgets/mic_button.dart';
 import '../widgets/status_bar_widget.dart';
-import '../widgets/jarvis_orb.dart';
-import '../widgets/typing_indicator.dart';
+import '../widgets/astra_mark.dart';
 import '../services/location_service.dart';
 import '../services/porcupine_service.dart';
 import '../services/free_wake_word_service.dart';
@@ -47,6 +47,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   final ScrollController _scrollController = ScrollController();
   late AnimationController _headerAnim;
   bool _showChat = false;
+  int _selectedTab = 0;
+  bool _isLockdownActive = false;
 
   // Keep a reference so we can remove the listener in dispose()
   ChatProvider? _chatProviderRef;
@@ -80,6 +82,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
 
       // Initialize central diagnostics engine
       DiagnosticService().init(serverUrl: api.baseUrl);
+      await voiceProvider.loadLanguagePreference();
+      _initShareChannel(chatProvider);
 
       // Initialize Picovoice Porcupine Ultra-Low-Power Wake-Word Engine
       await porcupine.init();
@@ -169,11 +173,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       // Wire emergency lockdown navigation
       chatProvider.onLockdownTriggered = () {
         if (mounted) {
+          setState(() => _isLockdownActive = true);
           Navigator.of(context).push(
             MaterialPageRoute(
               builder: (_) => EmergencyLockdownScreen(api: api),
             ),
-          );
+          ).then((_) => _refreshLockdownState());
         }
       };
 
@@ -242,14 +247,25 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       // Check if mobile emergency lockdown is active
       final prefs = await SharedPreferences.getInstance();
       final isLockdown = prefs.getBool('emergency_lockdown_active') ?? false;
+      if (mounted) {
+        setState(() => _isLockdownActive = isLockdown);
+      }
       if (isLockdown && mounted) {
         Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => EmergencyLockdownScreen(api: api),
           ),
-        );
+        ).then((_) => _refreshLockdownState());
       }
     });
+  }
+
+  Future<void> _refreshLockdownState() async {
+    final prefs = await SharedPreferences.getInstance();
+    final isLockdown = prefs.getBool('emergency_lockdown_active') ?? false;
+    if (mounted) {
+      setState(() => _isLockdownActive = isLockdown);
+    }
   }
 
   void _scrollToBottom() {
@@ -298,35 +314,155 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
       backgroundColor: AppTheme.bgDeep,
       body: Stack(
         children: [
-          // Background gradient — extracted to const to avoid unnecessary rebuilds
           const _AppBackground(),
+          Column(
+            children: [
+              if (_isLockdownActive) _buildLockdownBanner(),
+              Expanded(
+                child: IndexedStack(
+                  index: _selectedTab,
+                  children: [
+                    _buildTalkTab(),
+                    const DocsTab(),
+                    const DevicePairingScreen(),
+                    _buildSettingsTab(),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          color: AppTheme.bgCard,
+          border: Border(top: BorderSide(color: AppTheme.divider, width: 1)),
+        ),
+        child: NavigationBar(
+          height: 66,
+          backgroundColor: AppTheme.bgCard,
+          indicatorColor: AppTheme.accentBlue.withOpacity(0.18),
+          selectedIndex: _selectedTab,
+          onDestinationSelected: (idx) {
+            HapticFeedback.selectionClick();
+            setState(() => _selectedTab = idx);
+          },
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.auto_awesome_outlined, color: AppTheme.textSecondary),
+              selectedIcon: Icon(Icons.auto_awesome, color: AppTheme.textPrimary),
+              label: 'Talk',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.description_outlined, color: AppTheme.textSecondary),
+              selectedIcon: Icon(Icons.description_rounded, color: AppTheme.textPrimary),
+              label: 'Docs',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.devices_outlined, color: AppTheme.textSecondary),
+              selectedIcon: Icon(Icons.devices_rounded, color: AppTheme.textPrimary),
+              label: 'Devices',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.tune_outlined, color: AppTheme.textSecondary),
+              selectedIcon: Icon(Icons.tune_rounded, color: AppTheme.textPrimary),
+              label: 'Settings',
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
-          // Main content
-          SafeArea(
-            child: Column(
+  Widget _buildLockdownBanner() {
+    final api = context.read<JarvisApi>();
+    return Material(
+      color: Colors.redAccent.shade700,
+      elevation: 4,
+      child: SafeArea(
+        bottom: false,
+        child: InkWell(
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => EmergencyLockdownScreen(api: api),
+              ),
+            ).then((_) => _refreshLockdownState());
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(
               children: [
-                // Top bar
-                _buildTopBar(),
-
-                // Status indicator
-                const StatusBarWidget(),
-
-                // Body — Unified Neural Grid & Scrollable Conversation Window
-                Expanded(
-                  child: Consumer2<ChatProvider, VoiceProvider>(
-                    builder: (context, chat, voice, _) {
-                      return _buildUnifiedBody(chat, voice);
-                    },
+                const Icon(Icons.warning_amber_rounded, color: Colors.white, size: 20),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'EMERGENCY LOCKDOWN ACTIVE',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
+                      Text(
+                        'Tap to enter recovery code or verify biometric to lift',
+                        style: TextStyle(color: Colors.white70, fontSize: 11),
+                      ),
+                    ],
                   ),
                 ),
-
-                // Input area
-                _buildInputArea(),
-
-                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withOpacity(0.3),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Text(
+                    'RECOVER',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTalkTab() {
+    return SafeArea(
+      child: Column(
+        children: [
+          _buildTopBar(),
+          const StatusBarWidget(),
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onVerticalDragEnd: (details) {
+                if ((details.primaryVelocity ?? 0) < -280) {
+                  _showHistorySheet();
+                }
+              },
+              child: Consumer2<ChatProvider, VoiceProvider>(
+                builder: (context, chat, voice, _) {
+                  return _buildTalkCenter(chat, voice);
+                },
+              ),
+            ),
+          ),
+          _buildInputArea(),
+          const SizedBox(height: 10),
         ],
       ),
     );
@@ -335,93 +471,88 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
   // ── Top bar ────────────────────────────────────────────────────────────────
   Widget _buildTopBar() {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Row(
         children: [
-          // JARVIS Logo + title
           Row(
             children: [
               Container(
                 width: 34,
                 height: 34,
                 decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: const LinearGradient(
-                    colors: [AppTheme.accentBlue, AppTheme.accentCyan],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: AppTheme.accentBlue.withOpacity(0.5),
-                      blurRadius: 10,
-                      spreadRadius: 1,
-                    ),
-                  ],
+                  color: AppTheme.bgSurface,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppTheme.borderGlow),
                 ),
                 child: const Icon(
                   Icons.auto_awesome,
-                  color: Colors.black,
-                  size: 16,
+                  color: AppTheme.textPrimary,
+                  size: 18,
                 ),
               ),
-              const SizedBox(width: 8),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'ASTRA',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 2,
-                      foreground: Paint()
-                        ..shader = const LinearGradient(
-                          colors: [AppTheme.accentBlue, AppTheme.accentCyan],
-                        ).createShader(const Rect.fromLTWH(0, 0, 70, 20)),
-                    ),
-                  ),
-                  Text(
-                    'AI Assistant',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      letterSpacing: 1.2,
-                      fontSize: 10,
-                    ),
-                  ),
-                ],
+              const SizedBox(width: 10),
+              Text(
+                'ASTRA',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 2.2,
+                  color: AppTheme.textPrimary,
+                ),
               ),
             ],
-          ).animate(controller: _headerAnim).fadeIn().slideX(begin: -0.2),
+          ).animate(controller: _headerAnim).fadeIn().slideX(begin: -0.15),
 
           const Spacer(),
 
-          // Wake-word status badge
+          // One-tap Tamil / English language toggle
+          Consumer<VoiceProvider>(
+            builder: (_, voice, __) {
+              final isTa = voice.isTamil;
+              return GestureDetector(
+                onTap: () => voice.toggleLanguage(),
+                child: Container(
+                  margin: const EdgeInsets.only(right: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: isTa ? AppTheme.accentAmber.withOpacity(0.16) : AppTheme.bgSurface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: isTa ? AppTheme.accentAmber.withOpacity(0.6) : AppTheme.borderGlow,
+                    ),
+                  ),
+                  child: Text(
+                    isTa ? 'தமிழ்' : 'EN',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: isTa ? AppTheme.accentAmber : AppTheme.textPrimary,
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+
+          // Wake-word status badge -> Diagnostics
           Consumer2<PorcupineService, FreeWakeWordService>(
             builder: (_, porcupine, freeWake, __) {
-              final isPorcupine = porcupine.isListening;
-              final isFree = freeWake.isListening;
-              final active = isPorcupine || isFree;
-              final label = isPorcupine
-                  ? 'ARM KWS'
-                  : (isFree ? 'KWS Free' : 'Standby');
-
+              final active = porcupine.isListening || freeWake.isListening;
               return GestureDetector(
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => const DiagnosticsScreen()),
                 ),
                 child: Container(
-                  margin: const EdgeInsets.only(right: 4),
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
                     color: active
-                        ? AppTheme.accentGreen.withOpacity(0.12)
-                        : AppTheme.accentBlue.withOpacity(0.12),
-                    borderRadius: BorderRadius.circular(10),
+                        ? AppTheme.accentGreen.withOpacity(0.14)
+                        : AppTheme.bgSurface,
+                    borderRadius: BorderRadius.circular(12),
                     border: Border.all(
                       color: active
-                          ? AppTheme.accentGreen.withOpacity(0.4)
-                          : AppTheme.accentBlue.withOpacity(0.3),
-                      width: 0.8,
+                          ? AppTheme.accentGreen.withOpacity(0.45)
+                          : AppTheme.borderGlow,
                     ),
                   ),
                   child: Row(
@@ -429,16 +560,16 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
                     children: [
                       Icon(
                         active ? Icons.sensors_rounded : Icons.sensors_off_rounded,
-                        size: 12,
-                        color: active ? AppTheme.accentGreen : AppTheme.accentBlue,
+                        size: 14,
+                        color: active ? AppTheme.accentGreen : AppTheme.textSecondary,
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        label,
+                        active ? 'Ready' : 'Standby',
                         style: TextStyle(
-                          fontSize: 9.5,
+                          fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          color: active ? AppTheme.accentGreen : AppTheme.accentBlue,
+                          color: active ? AppTheme.accentGreen : AppTheme.textSecondary,
                         ),
                       ),
                     ],
@@ -447,283 +578,348 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
               );
             },
           ),
-
-          // Actions
-          Row(
-            children: [
-              // Toggle chat/orb
-              if (_showChat)
-                _iconBtn(
-                  Icons.home_rounded,
-                  tooltip: 'Orb View',
-                  onTap: () => setState(() => _showChat = false),
-                ),
-
-              // Phone screen context shortcut
-              _iconBtn(
-                Icons.phone_android_rounded,
-                tooltip: 'Phone Screen',
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => const PhoneContextScreen()),
-                ),
-              ),
-
-              // Clear chat
-              Consumer<ChatProvider>(
-                builder: (_, chat, __) => _iconBtn(
-                  Icons.delete_outline_rounded,
-                  tooltip: 'Clear',
-                  onTap: chat.messages.isEmpty
-                      ? null
-                      : () {
-                          chat.clearConversation();
-                          setState(() => _showChat = false);
-                        },
-                ),
-              ),
-
-              // Hands-Free Dialogue Mode Toggle
-              Consumer<VoiceProvider>(
-                builder: (_, voice, __) => _iconBtn(
-                  voice.handsFreeMode ? Icons.hearing_rounded : Icons.hearing_disabled_rounded,
-                  tooltip: voice.handsFreeMode ? 'Hands-Free Dialogue: Active' : 'Hands-Free Dialogue: Off',
-                  onTap: () {
-                    voice.toggleHandsFree();
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          voice.handsFreeMode ? 'Hands-Free Continuous Voice: ON' : 'Hands-Free Continuous Voice: OFF',
-                        ),
-                        duration: const Duration(seconds: 2),
-                        behavior: SnackBarBehavior.floating,
-                      ),
-                    );
-                  },
-                ),
-              ),
-
-              // Settings
-              _iconBtn(
-                Icons.tune_rounded,
-                tooltip: 'Settings',
-                onTap: () => _showSettingsSheet(),
-              ),
-            ],
-          ).animate(controller: _headerAnim).fadeIn().slideX(begin: 0.2),
         ],
       ),
     );
   }
 
-  Widget _iconBtn(IconData icon, {String? tooltip, VoidCallback? onTap}) {
-    return Tooltip(
-      message: tooltip ?? '',
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: onTap,
-          child: Container(
-            width: 32,
-            height: 32,
-            alignment: Alignment.center,
-            child: Icon(
-              icon,
-              color: onTap == null
-                  ? AppTheme.textHint.withOpacity(0.4)
-                  : AppTheme.textSecondary,
-              size: 19,
+  AstraVisualState _resolveVisualState(ChatProvider chat, VoiceProvider voice) {
+    if (voice.isListening || voice.isProcessing) {
+      return AstraVisualState.listening;
+    }
+    if (chat.isLoading) {
+      return AstraVisualState.thinking;
+    }
+    if (chat.isSpeaking) {
+      return AstraVisualState.speaking;
+    }
+    final statusStr = '${chat.systemStatus['ai_mode'] ?? ''} ${chat.errorMessage ?? ''}'.toLowerCase();
+    final quotaFlag = chat.systemStatus['quota_hit'] == true ||
+        statusStr.contains('quota') ||
+        statusStr.contains('rate limit') ||
+        statusStr.contains('429');
+    if (quotaFlag) {
+      return AstraVisualState.quotaHit;
+    }
+    if (!chat.connected || chat.systemStatus['ai_mode'] == 'offline') {
+      return AstraVisualState.offlineFallback;
+    }
+    return AstraVisualState.idle;
+  }
+
+  Widget _buildTalkCenter(ChatProvider chat, VoiceProvider voice) {
+    final visualState = _resolveVisualState(chat, voice);
+
+    return Column(
+      children: [
+        const Spacer(flex: 2),
+
+        // Center ASTRA mark (tap to toggle mic)
+        AstraMark(
+          state: visualState,
+          amplitude: voice.amplitude,
+          size: 210,
+          onTap: () => _handleMicAction(chat, voice),
+        ),
+
+        const SizedBox(height: 18),
+
+        // Explicit state / failure pill
+        _buildStatePill(visualState, voice),
+
+        if (voice.partialText.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+            child: Text(
+              '"${voice.partialText}"',
+              style: const TextStyle(
+                color: AppTheme.textPrimary,
+                fontSize: 15,
+                fontStyle: FontStyle.italic,
+              ),
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
             ),
+          ),
+
+        const Spacer(flex: 2),
+
+        // Last reply short card + swipe-up history cue
+        _buildLastReplyCard(chat),
+
+        const SizedBox(height: 10),
+      ],
+    );
+  }
+
+  Widget _buildStatePill(AstraVisualState state, VoiceProvider voice) {
+    String label;
+    Color color;
+    IconData icon;
+
+    switch (state) {
+      case AstraVisualState.listening:
+        label = voice.isTamil ? 'கேட்கிறேன்...' : 'Listening...';
+        color = AppTheme.accentCyan;
+        icon = Icons.graphic_eq_rounded;
+        break;
+      case AstraVisualState.thinking:
+        label = voice.isTamil ? 'சிந்திக்கிறேன்...' : 'Thinking...';
+        color = AppTheme.accentPurple;
+        icon = Icons.auto_awesome;
+        break;
+      case AstraVisualState.speaking:
+        label = voice.isTamil ? 'பேசுகிறேன்...' : 'Speaking...';
+        color = AppTheme.accentGreen;
+        icon = Icons.volume_up_rounded;
+        break;
+      case AstraVisualState.quotaHit:
+        label = 'API Quota Hit • Offline Fallback';
+        color = AppTheme.accentAmber;
+        icon = Icons.warning_amber_rounded;
+        break;
+      case AstraVisualState.offlineFallback:
+        label = 'Offline Fallback Mode';
+        color = AppTheme.accentAmber;
+        icon = Icons.cloud_off_rounded;
+        break;
+      case AstraVisualState.idle:
+        label = voice.isTamil ? '"Hey Astra" எனக் கூறவும்' : 'Say "Hey Astra" or tap star';
+        color = AppTheme.textSecondary;
+        icon = Icons.mic_none_rounded;
+        break;
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withOpacity(0.35)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: color),
+          const SizedBox(width: 7),
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.2,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLastReplyCard(ChatProvider chat) {
+    final lastAssistant = chat.messages.where((m) => !m.isUser).lastOrNull;
+    final hasHistory = chat.messages.isNotEmpty;
+
+    if (lastAssistant == null && !hasHistory) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Text(
+          'Voice-first • Swipe up for history',
+          style: TextStyle(
+            color: AppTheme.textHint.withOpacity(0.8),
+            fontSize: 12,
+          ),
+        ),
+      );
+    }
+
+    final displayText = lastAssistant?.content ?? chat.messages.last.content;
+
+    return GestureDetector(
+      onTap: _showHistorySheet,
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        decoration: BoxDecoration(
+          color: AppTheme.bgCard.withOpacity(0.92),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppTheme.borderGlow),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.auto_awesome, size: 13, color: AppTheme.accentAmber),
+                const SizedBox(width: 6),
+                const Text(
+                  'LAST REPLY',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.1,
+                    color: AppTheme.textSecondary,
+                  ),
+                ),
+                const Spacer(),
+                Row(
+                  children: [
+                    const Icon(Icons.keyboard_arrow_up_rounded,
+                        size: 16, color: AppTheme.textHint),
+                    Text(
+                      'History (${chat.messages.length})',
+                      style: const TextStyle(fontSize: 11, color: AppTheme.textHint),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              displayText,
+              style: const TextStyle(
+                color: AppTheme.textPrimary,
+                fontSize: 13.5,
+                height: 1.4,
+              ),
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showHistorySheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.bgCard,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => DraggableScrollableSheet(
+        initialChildSize: 0.78,
+        minChildSize: 0.45,
+        maxChildSize: 0.94,
+        expand: false,
+        builder: (_, sheetCtrl) => Consumer<ChatProvider>(
+          builder: (_, chat, __) => Column(
+            children: [
+              const SizedBox(height: 10),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppTheme.borderGlow,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 12, 12, 8),
+                child: Row(
+                  children: [
+                    const Text(
+                      'Conversation History',
+                      style: TextStyle(
+                        color: AppTheme.textPrimary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const Spacer(),
+                    if (chat.messages.isNotEmpty)
+                      TextButton.icon(
+                        onPressed: () {
+                          chat.clearConversation();
+                          Navigator.pop(context);
+                        },
+                        icon: const Icon(Icons.delete_outline_rounded, size: 17),
+                        label: const Text('Clear'),
+                      ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1, color: AppTheme.divider),
+              Expanded(
+                child: chat.messages.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'No messages yet. Say "Hey Astra" to start.',
+                          style: TextStyle(color: AppTheme.textSecondary),
+                        ),
+                      )
+                    : ChatList(
+                        messages: chat.messages,
+                        scrollController: _scrollController,
+                        onSpeak: (msg) => chat.speakMessage(msg),
+                      ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
 
-  // ── Orb / Welcome view ─────────────────────────────────────────────────────
-  Widget _buildOrbView() {
-    return Consumer2<ChatProvider, VoiceProvider>(
-      builder: (context, chat, voice, _) {
-        return Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            // Animated orb
-            JarvisOrb(
-              isListening: voice.isListening || voice.isProcessing,
-              isSpeaking: chat.isSpeaking,
-              isLoading: chat.isLoading,
-              amplitude: voice.amplitude,
-              aiMode: chat.systemStatus['ai_mode']?.toString() ?? 'cloud',
-            ),
-
-            const SizedBox(height: 32),
-
-            // Greeting text
-            Text(
-              _getGreeting(chat),
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                color: AppTheme.textSecondary,
-                letterSpacing: 0.5,
-              ),
-              textAlign: TextAlign.center,
-            ).animate().fadeIn(delay: 600.ms),
-
-            const SizedBox(height: 8),
-
-            // Hint
-            Text(
-              _getHint(voice, chat),
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: AppTheme.textHint,
-                letterSpacing: 0.3,
-              ),
-              textAlign: TextAlign.center,
-            ).animate().fadeIn(delay: 800.ms),
-
-            // Error
-            if (voice.errorMessage != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 16),
-                child: Text(
-                  voice.errorMessage!,
-                  style: const TextStyle(color: Colors.redAccent, fontSize: 13),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-
-            if (chat.errorMessage != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 16),
-                child: Text(
-                  chat.errorMessage!,
-                  style: const TextStyle(color: Colors.redAccent, fontSize: 13),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-          ],
-        );
-      },
-    );
+  Future<void> _handleMicAction(ChatProvider chat, VoiceProvider voice) async {
+    HapticFeedback.mediumImpact();
+    if (chat.isSpeaking) {
+      await chat.stopSpeaking();
+      if (PorcupineService().isInitialized) {
+        await PorcupineService().start();
+      }
+      return;
+    }
+    if (voice.isActive) {
+      await voice.userToggleListening();
+      if (PorcupineService().isInitialized) {
+        await PorcupineService().start();
+      } else {
+        await FreeWakeWordService().start();
+      }
+    } else {
+      await PorcupineService().stop();
+      await FreeWakeWordService().stop();
+      await voice.userToggleListening();
+    }
   }
 
-  String _getGreeting(ChatProvider chat) {
-    if (!chat.connected) return 'Server Offline';
-    if (chat.isLoading) return 'Thinking...';
-    if (chat.isSpeaking) return 'Speaking...';
-    return 'How can I help you?';
-  }
+  Future<void> _initShareChannel(ChatProvider chatProvider) async {
+    const channel = MethodChannel('com.jarvis.flutter/share');
 
-  String _getHint(VoiceProvider voice, ChatProvider chat) {
-    if (!chat.connected) return 'Start the ASTRA server first';
-    if (chat.isLoading) return 'Thinking...';
-    if (chat.isSpeaking) return 'Speaking reply...';
-    if (voice.partialText.isNotEmpty) return '"${voice.partialText}"';
-    if (voice.isListening) return 'Listening for "Hey Astra" or speech...';
-    if (voice.isProcessing) return 'Transcribing...';
-    return 'Say "Hey Astra" or tap mic';
-  }
-
-  // ── Unified View: Dot Matrix Grid UP, Scrollable Chat DOWN ──────────────────
-  Widget _buildUnifiedBody(ChatProvider chat, VoiceProvider voice) {
-    if (chat.messages.isEmpty) {
-      // Empty state: Welcoming central Orb view
-      return _buildOrbView();
+    Future<void> handlePayload(dynamic raw) async {
+      if (raw is! Map) return;
+      final name = raw['name']?.toString() ?? 'shared_document';
+      final bytesRaw = raw['bytes'];
+      if (bytesRaw is List<int> && bytesRaw.isNotEmpty) {
+        if (mounted) setState(() => _selectedTab = 1);
+        await chatProvider.sendDocument(filename: name, bytes: bytesRaw);
+      }
     }
 
-    return Column(
-      children: [
-        // Live Neural Dot Matrix Grid Header Banner
-        Container(
-          margin: const EdgeInsets.only(left: 12, right: 12, top: 2, bottom: 6),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-          decoration: BoxDecoration(
-            color: AppTheme.bgCard.withOpacity(0.65),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppTheme.borderGlow),
-          ),
-          child: Row(
-            children: [
-              JarvisOrb(
-                size: 92,
-                isListening: voice.isListening || voice.isProcessing,
-                isSpeaking: chat.isSpeaking,
-                isLoading: chat.isLoading,
-                amplitude: voice.amplitude,
-                aiMode: chat.systemStatus['ai_mode']?.toString() ?? 'cloud',
-                showBadge: false,
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          chat.isLoading
-                              ? 'THINKING...'
-                              : chat.isSpeaking
-                                  ? 'ASTRA SPEAKING'
-                                  : voice.isListening
-                                      ? 'LISTENING TO YOU'
-                                      : 'NEURAL GRID ACTIVE',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 1.2,
-                            color: chat.isSpeaking
-                                ? AppTheme.accentGreen
-                                : voice.isListening
-                                    ? AppTheme.accentBlue
-                                    : chat.isLoading
-                                        ? AppTheme.accentPurple
-                                        : AppTheme.accentCyan,
-                          ),
-                        ),
-                        const Spacer(),
-                        Text(
-                          '${chat.messages.length} msgs',
-                          style: const TextStyle(
-                            fontSize: 10,
-                            color: AppTheme.textHint,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      _getHint(voice, chat),
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppTheme.textSecondary,
-                        fontSize: 12,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
+    channel.setMethodCallHandler((call) async {
+      if (call.method == 'onSharedFile') {
+        await handlePayload(call.arguments);
+      }
+    });
 
-        // Scrollable Chat area with today's conversation and context window
-        Expanded(
-          child: ChatList(
-            messages: chat.messages,
-            scrollController: _scrollController,
-            onSpeak: (msg) => chat.speakMessage(msg),
-          ),
-        ),
-        if (chat.isLoading)
-          const TypingIndicator()
-              .animate()
-              .fadeIn(duration: 200.ms)
-              .slideY(begin: 0.2, duration: 200.ms, curve: Curves.easeOut),
-      ],
+    try {
+      final initial = await channel.invokeMethod('getInitialSharedFile');
+      if (initial != null) {
+        await handlePayload(initial);
+      }
+    } catch (_) {}
+  }
+
+  Widget _buildSettingsTab() {
+    return SafeArea(
+      child: SettingsSheet(
+        rootNavigator: Navigator.of(context),
+      ),
     );
   }
 
@@ -789,33 +985,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
           ),
         );
       },
-    );
-  }
-
-  // ── Settings sheet ─────────────────────────────────────────────────────────
-  void _showSettingsSheet() {
-    // FIX: capture a stable root Navigator context BEFORE opening the sheet.
-    // SettingsSheet uses this to push new routes after popping itself,
-    // avoiding the "Navigator not in scope" error from the ephemeral sheet context.
-    final rootNavigator = Navigator.of(context);
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppTheme.bgCard,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (_) => DraggableScrollableSheet(
-        initialChildSize: 0.75,
-        minChildSize: 0.4,
-        maxChildSize: 0.92,
-        expand: false,
-        builder: (_, scrollController) => SettingsSheet(
-          rootNavigator: rootNavigator,
-          scrollController: scrollController,
-        ),
-      ),
     );
   }
 }
@@ -899,13 +1068,30 @@ class _SettingsSheetState extends State<SettingsSheet> {
   BatteryInfo? _batteryInfo;
   DeviceInfo? _deviceInfo;
   bool _torchOn = false;
+  String _aiMode = 'hybrid'; // 'hybrid' | 'groq' | 'gemini' | 'offline'
 
   @override
   void initState() {
     super.initState();
     _loadSavedHost();
     _loadSavedKey();
+    _loadAiMode();
     _loadNativeHardwareInfo();
+  }
+
+  Future<void> _loadAiMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString('astra_ai_mode');
+    if (saved != null && mounted) {
+      setState(() => _aiMode = saved);
+    }
+  }
+
+  Future<void> _setAiMode(String mode) async {
+    HapticFeedback.selectionClick();
+    setState(() => _aiMode = mode);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('astra_ai_mode', mode);
   }
 
   void _loadSavedKey() {
@@ -1161,43 +1347,126 @@ class _SettingsSheetState extends State<SettingsSheet> {
   @override
   Widget build(BuildContext context) {
     final chat = context.watch<ChatProvider>();
+    final voice = context.watch<VoiceProvider>();
 
     return ListView(
       controller: widget.scrollController,
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       children: [
-        Center(
-          child: Container(
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(
-              color: AppTheme.divider,
-              borderRadius: BorderRadius.circular(2),
-            ),
+        Text(
+          'Settings',
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: AppTheme.textPrimary,
+              ),
+        ),
+        const SizedBox(height: 18),
+
+        // ── AI Mode ────────────────────────────────────────────────────────
+        const Text(
+          'AI BRAIN MODE',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.1,
+            color: AppTheme.textSecondary,
           ),
         ),
-        const SizedBox(height: 20),
-        Center(
-          child: Text(
-            'Settings',
-            style: Theme.of(context).textTheme.titleLarge,
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final m in const [
+              ('hybrid', 'Hybrid'),
+              ('groq', 'Groq'),
+              ('gemini', 'Gemini'),
+              ('offline', 'Offline'),
+            ])
+              ChoiceChip(
+                label: Text(m.$2),
+                selected: _aiMode == m.$1,
+                selectedColor: AppTheme.accentBlue.withOpacity(0.28),
+                backgroundColor: AppTheme.bgCard,
+                labelStyle: TextStyle(
+                  color: _aiMode == m.$1 ? AppTheme.textPrimary : AppTheme.textSecondary,
+                  fontWeight: _aiMode == m.$1 ? FontWeight.w600 : FontWeight.w400,
+                ),
+                side: BorderSide(
+                  color: _aiMode == m.$1 ? AppTheme.accentBlue : AppTheme.borderGlow,
+                ),
+                onSelected: (_) => _setAiMode(m.$1),
+              ),
+          ],
+        ),
+        const SizedBox(height: 18),
+
+        // ── Language & Voice ───────────────────────────────────────────────
+        const Text(
+          'VOICE & LANGUAGE',
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.1,
+            color: AppTheme.textSecondary,
           ),
         ),
-        const SizedBox(height: 24),
-
-          // Auto-speak toggle
-          _SettingTile(
-            icon: Icons.record_voice_over_rounded,
-            title: 'Auto-Speak Replies',
-            subtitle: 'JARVIS reads responses aloud',
-            trailing: Switch(
-              value: chat.autoSpeak,
-              onChanged: (_) => chat.toggleAutoSpeak(),
-              activeColor: AppTheme.accentBlue,
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: ChoiceChip(
+                label: const Center(child: Text('English (en-IN)')),
+                selected: !voice.isTamil,
+                selectedColor: AppTheme.accentBlue.withOpacity(0.28),
+                backgroundColor: AppTheme.bgCard,
+                side: BorderSide(
+                  color: !voice.isTamil ? AppTheme.accentBlue : AppTheme.borderGlow,
+                ),
+                onSelected: (_) => voice.setLanguage('en-IN'),
+              ),
             ),
-          ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: ChoiceChip(
+                label: const Center(child: Text('தமிழ் (ta-IN)')),
+                selected: voice.isTamil,
+                selectedColor: AppTheme.accentAmber.withOpacity(0.22),
+                backgroundColor: AppTheme.bgCard,
+                side: BorderSide(
+                  color: voice.isTamil ? AppTheme.accentAmber : AppTheme.borderGlow,
+                ),
+                onSelected: (_) => voice.setLanguage('ta-IN'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
 
-          const Divider(color: AppTheme.divider),
+        _SettingTile(
+          icon: Icons.hearing_rounded,
+          title: 'Hands-Free Dialogue',
+          subtitle: 'Keep listening automatically after reply',
+          trailing: Switch(
+            value: voice.handsFreeMode,
+            onChanged: (_) => voice.toggleHandsFree(),
+            activeColor: AppTheme.accentBlue,
+          ),
+        ),
+
+        // Auto-speak toggle
+        _SettingTile(
+          icon: Icons.record_voice_over_rounded,
+          title: 'Auto-Speak Replies',
+          subtitle: 'ASTRA reads responses aloud via on-device TTS',
+          trailing: Switch(
+            value: chat.autoSpeak,
+            onChanged: (_) => chat.toggleAutoSpeak(),
+            activeColor: AppTheme.accentBlue,
+          ),
+        ),
+
+        const Divider(color: AppTheme.divider),
 
 
           // 100% Free Built-in Wake-Word Engine (Zero Account, Zero Key)

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../services/jarvis_api.dart';
 import '../services/audio_service.dart';
 import '../services/glyph_service.dart';
@@ -58,6 +59,37 @@ class VoiceProvider extends ChangeNotifier {
   bool _userPaused = false;
   bool get isUserPaused => _userPaused;
   Timer? _restartTimer;
+
+  String _language = 'en-IN'; // 'en-IN' or 'ta-IN'
+  String get language => _language;
+  bool get isTamil => _language == 'ta-IN';
+
+  Future<void> loadLanguagePreference() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString('astra_language');
+      if (saved == 'ta-IN' || saved == 'en-IN') {
+        _language = saved!;
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> setLanguage(String lang) async {
+    if (lang != 'en-IN' && lang != 'ta-IN') return;
+    if (_language == lang) return;
+    _language = lang;
+    HapticFeedback.selectionClick();
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('astra_language', lang);
+    } catch (_) {}
+  }
+
+  Future<void> toggleLanguage() async {
+    await setLanguage(isTamil ? 'en-IN' : 'ta-IN');
+  }
 
   void unpause() {
     _userPaused = false;
@@ -217,10 +249,11 @@ class VoiceProvider extends ChangeNotifier {
     }
 
     _setState(VoiceState.listening);
+    HapticFeedback.mediumImpact();
 
     try {
       await _sttChannel.invokeMethod('startListening', {
-        'language': 'en-IN',
+        'language': _language,
         'partialResults': true,
       });
     } catch (e) {
@@ -230,6 +263,7 @@ class VoiceProvider extends ChangeNotifier {
   }
 
   Future<void> userToggleListening() async {
+    HapticFeedback.mediumImpact();
     if (isActive) {
       _userPaused = true;
       _restartTimer?.cancel();

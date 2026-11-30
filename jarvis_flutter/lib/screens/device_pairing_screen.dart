@@ -3,9 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../services/jarvis_api.dart';
+import '../services/biometric_service.dart';
+import '../screens/emergency_lockdown_screen.dart';
 import '../theme/app_theme.dart';
 
+/// Devices tab — embedded in the main HomeScreen 4-tab shell.
+/// Has 3 internal sub-tabs: Pair Device, Devices, Safety.
 class DevicePairingScreen extends StatefulWidget {
   const DevicePairingScreen({super.key});
 
@@ -20,7 +25,7 @@ class _DevicePairingScreenState extends State<DevicePairingScreen>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 2, vsync: this);
+    _tabs = TabController(length: 3, vsync: this);
   }
 
   @override
@@ -31,57 +36,68 @@ class _DevicePairingScreenState extends State<DevicePairingScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppTheme.bgDeep,
-      appBar: AppBar(
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: const LinearGradient(
-                  colors: [AppTheme.accentBlue, AppTheme.accentPurple],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppTheme.accentBlue.withOpacity(0.4),
-                    blurRadius: 10,
+    // No Scaffold — this is embedded inside HomeScreen's IndexedStack
+    return SafeArea(
+      child: Column(
+        children: [
+          // Header
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+            child: Row(
+              children: [
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: const LinearGradient(
+                      colors: [AppTheme.accentBlue, AppTheme.accentPurple],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppTheme.accentBlue.withOpacity(0.4),
+                        blurRadius: 10,
+                      ),
+                    ],
                   ),
-                ],
-              ),
-              child: const Icon(Icons.devices_rounded, color: Colors.white, size: 15),
+                  child: const Icon(Icons.devices_rounded, color: Colors.white, size: 15),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  'Device Management',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    color: AppTheme.textPrimary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 10),
-            const Text('Device Management'),
-          ],
-        ),
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_rounded, color: AppTheme.accentBlue),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-        bottom: TabBar(
-          controller: _tabs,
-          labelColor: AppTheme.accentBlue,
-          unselectedLabelColor: AppTheme.textHint,
-          indicatorColor: AppTheme.accentBlue,
-          indicatorWeight: 2.5,
-          labelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, letterSpacing: 0.3),
-          tabs: const [
-            Tab(icon: Icon(Icons.qr_code_rounded, size: 18), text: 'Pair Device'),
-            Tab(icon: Icon(Icons.device_hub_rounded, size: 18), text: 'Devices'),
-          ],
-        ),
-      ),
-      body: TabBarView(
-        controller: _tabs,
-        children: const [_PairTab(), _DevicesTab()],
+          ),
+          const SizedBox(height: 10),
+          // Internal sub-tabs
+          TabBar(
+            controller: _tabs,
+            labelColor: AppTheme.accentBlue,
+            unselectedLabelColor: AppTheme.textHint,
+            indicatorColor: AppTheme.accentBlue,
+            indicatorWeight: 2.5,
+            labelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13, letterSpacing: 0.3),
+            tabs: const [
+              Tab(icon: Icon(Icons.qr_code_rounded, size: 18), text: 'Pair Device'),
+              Tab(icon: Icon(Icons.device_hub_rounded, size: 18), text: 'Devices'),
+              Tab(icon: Icon(Icons.shield_rounded, size: 18), text: 'Safety'),
+            ],
+          ),
+          // Tab content
+          Expanded(
+            child: TabBarView(
+              controller: _tabs,
+              children: const [_PairTab(), _DevicesTab(), _SafetyTab()],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -175,7 +191,7 @@ class _PairTabState extends State<_PairTab> with AutomaticKeepAliveClientMixin {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _SectionHeader(icon: Icons.add_link_rounded, color: AppTheme.accentBlue, title: 'Generate a Pairing Code', subtitle: 'Create a one-time code so another device can connect to JARVIS.')
+          _SectionHeader(icon: Icons.add_link_rounded, color: AppTheme.accentBlue, title: 'Generate a Pairing Code', subtitle: 'Create a one-time code so another device can connect to ASTRA.')
               .animate().fadeIn(delay: 50.ms).slideY(begin: 0.1),
           const SizedBox(height: 16),
           if (_generatedCode != null)
@@ -199,7 +215,7 @@ class _PairTabState extends State<_PairTab> with AutomaticKeepAliveClientMixin {
           const SizedBox(height: 32),
           const Divider(color: AppTheme.divider),
           const SizedBox(height: 24),
-          _SectionHeader(icon: Icons.smartphone_rounded, color: AppTheme.accentPurple, title: 'Register This Phone', subtitle: 'Enter a code generated by another JARVIS client to pair this phone.')
+          _SectionHeader(icon: Icons.smartphone_rounded, color: AppTheme.accentPurple, title: 'Register This Phone', subtitle: 'Enter a code generated by another ASTRA client to pair this phone.')
               .animate().fadeIn(delay: 150.ms).slideY(begin: 0.1),
           const SizedBox(height: 16),
           _StyledTextField(controller: _nameCtrl, label: 'Device Name', hint: 'e.g. My Pixel 9', icon: Icons.label_outline_rounded, enabled: !_claiming)
@@ -255,7 +271,7 @@ class _DevicesTabState extends State<_DevicesTab> with AutomaticKeepAliveClientM
       setState(() { _devices = devices; _loading = false; });
     } catch (e) {
       if (!mounted) return;
-      setState(() { _error = 'Could not load devices. Is the JARVIS server running?'; _loading = false; });
+      setState(() { _error = 'Could not load devices. Is the ASTRA server running?'; _loading = false; });
     }
   }
 
@@ -266,7 +282,7 @@ class _DevicesTabState extends State<_DevicesTab> with AutomaticKeepAliveClientM
         backgroundColor: AppTheme.bgCard,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: const Text('Revoke Device', style: TextStyle(color: AppTheme.textPrimary)),
-        content: Text('Remove "$name" from JARVIS? It will no longer be able to send commands.', style: const TextStyle(color: AppTheme.textSecondary, height: 1.5)),
+        content: Text('Remove "$name" from ASTRA? It will no longer be able to send commands.', style: const TextStyle(color: AppTheme.textSecondary, height: 1.5)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel', style: TextStyle(color: AppTheme.textHint))),
           ElevatedButton(
@@ -648,6 +664,292 @@ class _ErrorState extends StatelessWidget {
           const SizedBox(height: 20),
           ElevatedButton.icon(onPressed: onRetry, icon: const Icon(Icons.refresh_rounded), label: const Text('Retry'), style: ElevatedButton.styleFrom(backgroundColor: AppTheme.accentBlue, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)))),
         ]),
+      ),
+    );
+  }
+}
+
+// ── TAB 3: Safety (Emergency Protocol) ────────────────────────────────────────
+
+class _SafetyTab extends StatefulWidget {
+  const _SafetyTab();
+
+  @override
+  State<_SafetyTab> createState() => _SafetyTabState();
+}
+
+class _SafetyTabState extends State<_SafetyTab> with AutomaticKeepAliveClientMixin {
+  bool _loading = false;
+  bool _lockdownActive = false;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkStatus();
+  }
+
+  Future<void> _checkStatus() async {
+    final prefs = await SharedPreferences.getInstance();
+    final localLock = prefs.getBool('emergency_lockdown_active') ?? false;
+
+    try {
+      final api = context.read<JarvisApi>();
+      final status = await api.getEmergencyStatus();
+      if (!mounted) return;
+      final serverActive = status['active'] == true || status['status'] == 'active' || (status['level'] != null && (status['level'] as num) > 0);
+      setState(() {
+        _lockdownActive = serverActive || localLock;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _lockdownActive = localLock;
+      });
+    }
+  }
+
+  Future<void> _triggerEmergencyProtocol() async {
+    // Require biometric approval before triggering
+    final bio = BiometricService();
+    final canBio = await bio.canAuthenticate();
+
+    if (!canBio) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Biometric verification required to activate Emergency Protocol.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+
+    final authenticated = await bio.authenticate(
+      title: 'Authorize Emergency Lockdown',
+      subtitle: 'Scan fingerprint to activate system-wide lockdown',
+      description: 'Owner biometric verification required for emergency protocol',
+    );
+
+    if (!authenticated) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Biometric authentication failed or canceled.'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+
+    setState(() => _loading = true);
+
+    try {
+      final api = context.read<JarvisApi>();
+      await api.biometricActivateEmergencyProtocol(
+        code: 'EMERGENCY-LOCK',
+        level: 1,
+        reason: 'Manually triggered via ASTRA Safety Tab with Biometric Authorization',
+      );
+    } catch (e) {
+      debugPrint('[SafetyTab] Server activation error: $e');
+    }
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('emergency_lockdown_active', true);
+    } catch (_) {}
+
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _lockdownActive = true;
+    });
+
+    final api = context.read<JarvisApi>();
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => EmergencyLockdownScreen(api: api),
+      ),
+    ).then((_) => _checkStatus());
+  }
+
+  void _openLockdownScreen() {
+    final api = context.read<JarvisApi>();
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => EmergencyLockdownScreen(api: api),
+      ),
+    ).then((_) => _checkStatus());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _SectionHeader(
+            icon: Icons.shield_outlined,
+            color: Colors.redAccent,
+            title: 'ASTRA Safety & Emergency Protocol',
+            subtitle: 'High-security defense controls requiring owner biometric verification.',
+          ).animate().fadeIn(delay: 50.ms).slideY(begin: 0.1),
+
+          const SizedBox(height: 20),
+
+          // Status Card
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: _lockdownActive
+                  ? Colors.redAccent.withOpacity(0.12)
+                  : AppTheme.bgCard,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: _lockdownActive ? Colors.redAccent : AppTheme.borderGlow,
+                width: 1.5,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      _lockdownActive ? Icons.lock_rounded : Icons.lock_open_rounded,
+                      color: _lockdownActive ? Colors.redAccent : AppTheme.accentGreen,
+                      size: 24,
+                    ),
+                    const SizedBox(width: 12),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _lockdownActive ? 'EMERGENCY LOCKDOWN ACTIVE' : 'Security Status: Normal',
+                          style: TextStyle(
+                            color: _lockdownActive ? Colors.redAccent : AppTheme.accentGreen,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                        Text(
+                          _lockdownActive
+                              ? 'PC Neural Grid & Mobile are locked'
+                              : 'All systems operational',
+                          style: const TextStyle(
+                            color: AppTheme.textSecondary,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                if (_lockdownActive) ...[
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed: _openLockdownScreen,
+                      icon: const Icon(Icons.key_rounded, size: 18),
+                      label: const Text('Enter Recovery Flow / Deactivate'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.redAccent,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ).animate().fadeIn(delay: 100.ms),
+
+          const SizedBox(height: 28),
+          const Divider(color: AppTheme.divider),
+          const SizedBox(height: 20),
+
+          // Protocol Trigger Section
+          const Text(
+            'Emergency Protocol Activation',
+            style: TextStyle(
+              color: AppTheme.textPrimary,
+              fontWeight: FontWeight.w600,
+              fontSize: 15,
+            ),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Activating the Emergency Protocol locks all PC displays, terminates unauthorized active sessions, enforces device lock, and alerts trusted nodes. To prevent accidental triggers, this requires hardware biometric authentication.',
+            style: TextStyle(
+              color: AppTheme.textSecondary,
+              fontSize: 12.5,
+              height: 1.5,
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // Biometric Activation Button
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: (_loading || _lockdownActive) ? null : _triggerEmergencyProtocol,
+              icon: _loading
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Icon(Icons.fingerprint_rounded, size: 22),
+              label: Text(_lockdownActive ? 'Protocol Already Active' : 'Authorize Emergency Lockdown'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.redAccent.shade700,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ).animate().fadeIn(delay: 150.ms),
+
+          const SizedBox(height: 24),
+
+          // Info box
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppTheme.bgSurface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppTheme.borderGlow),
+            ),
+            child: const Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.info_outline_rounded, color: AppTheme.accentAmber, size: 18),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Deactivation requires owner fingerprint verification or the master recovery code: RECOVER-01001011',
+                    style: TextStyle(
+                      color: AppTheme.textHint,
+                      fontSize: 12,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ).animate().fadeIn(delay: 200.ms),
+        ],
       ),
     );
   }

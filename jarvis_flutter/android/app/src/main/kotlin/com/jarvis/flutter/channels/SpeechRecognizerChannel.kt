@@ -2,6 +2,8 @@ package com.jarvis.flutter.channels
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
@@ -43,6 +45,11 @@ object SpeechRecognizerChannel {
     fun register(messenger: BinaryMessenger, context: Context) {
         val channel = MethodChannel(messenger, CHANNEL)
         methodChannel = channel
+
+        // Pre-warm SpeechRecognizer so foreground wake -> listen has minimal latency
+        mainHandler.post {
+            ensureRecognizer(context.applicationContext)
+        }
 
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -108,17 +115,46 @@ object SpeechRecognizerChannel {
     }
 
     private fun startListeningInternal(context: Context, language: String, partialResults: Boolean) {
-        // Destroy any existing recognizer
         try {
             speechRecognizer?.cancel()
-            speechRecognizer?.destroy()
         } catch (_: Exception) {}
 
-        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
+        val recognizer = ensureRecognizer(context.applicationContext)
+        if (recognizer == null) {
+            Log.e(TAG, "SpeechRecognizer unavailable")
+            return
+        }
+
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, partialResults)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            // Multilingual: allow recognition of Tamil and English
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, language)
+            putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", arrayOf("ta-IN", "en-IN", "en-US"))
+            // Silence detection timing
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1200L)
+        }
+
+        Log.i(TAG, "Starting on-device speech recognition (language: $language)")
+        recognizer.startListening(intent)
+    }
+
+    private fun ensureRecognizer(appContext: Context): SpeechRecognizer? {
+        if (speechRecognizer != null) return speechRecognizer
+        if (!SpeechRecognizer.isRecognitionAvailable(appContext)) return null
+        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(appContext).apply {
             setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     isListening = true
                     Log.d(TAG, "Ready for speech")
+                    try {
+                        val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 40)
+                        tg.startTone(ToneGenerator.TONE_PROP_BEEP, 85)
+                        mainHandler.postDelayed({ tg.release() }, 150L)
+                    } catch (_: Exception) {}
                     mainHandler.post {
                         methodChannel?.invokeMethod("onSttStateChanged", mapOf("state" to "ready"))
                     }
@@ -200,22 +236,7 @@ object SpeechRecognizerChannel {
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
         }
-
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, partialResults)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-            // Multilingual: allow recognition of Tamil and English
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, language)
-            putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", arrayOf("ta-IN", "en-IN", "en-US"))
-            // Silence detection timing
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1000L)
-        }
-
-        Log.i(TAG, "Starting on-device speech recognition (language: $language)")
-        speechRecognizer?.startListening(intent)
+        return speechRecognizer
     }
 
     fun destroy() {

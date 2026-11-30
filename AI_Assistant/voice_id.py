@@ -41,7 +41,7 @@ CONFIRMATION_CODE = "01001011"
 # Normal match < 0.28, Cold/Fatigue match < 0.38, Max Tolerant < 0.42, Impostor > 0.44
 DTW_STRICT_THRESHOLD = 0.28
 DTW_COLD_TOLERANT_THRESHOLD = 0.38
-DTW_FAR_FIELD_THRESHOLD = 0.42
+DTW_FAR_FIELD_THRESHOLD = 0.50
 
 # ─── Feature Extraction (Pure NumPy + SciPy) ──────────────────────────────────
 
@@ -372,7 +372,7 @@ def identify(audio_data: np.ndarray, sample_rate: int = 16000) -> Tuple[str, flo
         # Cold-tolerant threshold = 0.38 (~65% conf)
         # Far-field room threshold = 0.42 (~55% conf)
         if best_dist <= DTW_FAR_FIELD_THRESHOLD:
-            conf = float(np.clip(1.0 - (best_dist / 0.50), 0.50, 0.99))
+            conf = float(np.clip(1.0 - (best_dist / 0.58), 0.50, 0.99))
             if best_dist <= DTW_STRICT_THRESHOLD:
                 label = best_name
             elif best_dist <= DTW_COLD_TOLERANT_THRESHOLD:

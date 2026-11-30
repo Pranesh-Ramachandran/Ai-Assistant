@@ -164,8 +164,11 @@ class JarvisBrain:
         nlp_intent = self._map_nlp_intent(self.last_nlp_result.get("intent"))
         nlp_confidence = float(self.last_nlp_result.get("confidence", 0.0))
 
-        # Lowered threshold: 0.45 catches more valid intents
-        if nlp_intent != "unknown" and nlp_confidence >= 0.45:
+        # Lowered threshold: 0.45 catches more valid intents; 0.25 for unambiguous action intents
+        if nlp_intent != "unknown" and (
+            nlp_confidence >= 0.45 or
+            (nlp_intent in ("phone_call", "send_sms", "iot_control") and nlp_confidence >= 0.25)
+        ):
             return nlp_intent
 
         def has_any(words):
@@ -189,7 +192,8 @@ class JarvisBrain:
             return "greeting"
         if has_any(["thank", "thanks", "nandri"]):
             return "thanks"
-        if has_any(["call ", "phone ", "dial ", "ring "]):
+        words = set(cleaned.split())
+        if words & {"call", "dial", "ring"} or has_any(["call ", "phone ", "dial ", "ring "]):
             return "phone_call"
         if has_any(["text ", "sms ", "send sms", "send message", "whatsapp"]):
             return "send_sms"
@@ -269,7 +273,9 @@ class JarvisBrain:
                 "Talk soon.",
             ])
         elif intent == "phone_call":
-            if _TWILIO_AVAILABLE:
+            if cleaned in ("call", "phone", "dial", "ring"):
+                response = "Who would you like me to call?"
+            elif _TWILIO_AVAILABLE:
                 response = _twilio_calls.handle(command or "")
             else:
                 response = "Phone calls require Twilio. Add TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_PHONE_NUMBER to jarvis.env, then run: pip install twilio"

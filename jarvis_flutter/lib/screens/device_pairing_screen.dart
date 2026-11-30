@@ -749,8 +749,9 @@ class _SafetyTabState extends State<_SafetyTab> with AutomaticKeepAliveClientMix
     try {
       final api = context.read<JarvisApi>();
       await api.biometricActivateEmergencyProtocol(
-        code: 'EMERGENCY-LOCK',
-        level: 1,
+        code: '01001011',
+        level: 2,
+        actions: const ['lock', 'network_restrict'],
         reason: 'Manually triggered via ASTRA Safety Tab with Biometric Authorization',
       );
     } catch (e) {

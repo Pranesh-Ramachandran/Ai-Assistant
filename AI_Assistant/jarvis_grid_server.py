@@ -1361,6 +1361,14 @@ _START_TIME = time.time()
 
 
 def main() -> None:
+    # Re-enforce emergency lockdown immediately if PC was force-shutdown while locked
+    try:
+        from emergency_protocol import enforce_if_active
+        if enforce_if_active("server_startup"):
+            logger.warning("Emergency lockdown re-enforced on server startup!")
+    except Exception as e:
+        logger.warning("Emergency startup check failed: %s", e)
+
     # Init components in background so server is ready faster
     init_thread = threading.Thread(target=_init_components, name="jarvis-init", daemon=True)
     init_thread.start()

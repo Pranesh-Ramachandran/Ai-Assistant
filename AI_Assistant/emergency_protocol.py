@@ -262,30 +262,55 @@ def activate(
         
         _logger.warning('Emergency protocol ACTIVATED level=%d by=%s reason=%s', level, triggered_by, reason)
 
-        # Enforce real OS lock + fullscreen JARVIS Lockdown Shield on Windows PC when triggered at level >= 2
-        if level >= 2 and os.name == "nt":
-            try:
-                import ctypes
-                ctypes.windll.user32.LockWorkStation()
-                _logger.warning("Windows workstation locked via LockWorkStation()")
-            except Exception as lock_err:
-                _logger.warning("Could not lock Windows workstation: %s", lock_err)
-            try:
-                import subprocess
-                import sys
-                shield_script = Path(__file__).resolve().parent / "lockdown_shield.py"
-                if shield_script.exists():
-                    subprocess.Popen(
-                        [sys.executable, str(shield_script)],
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        creationflags=getattr(subprocess, "DETACHED_PROCESS", 0),
-                    )
-                    _logger.warning("Launched JARVIS fullscreen Lockdown Shield (%s)", shield_script)
-            except Exception as shield_err:
-                _logger.warning("Could not launch lockdown shield: %s", shield_err)
+        # Enforce real OS lock + fullscreen ASTRA Lockdown Shield on Windows PC when triggered at level >= 2
+        if level >= 2:
+            _enforce_os_lockdown()
 
         return state
+
+
+def _enforce_os_lockdown() -> None:
+    """Lock the Windows workstation and launch the fullscreen Lockdown Shield."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        ctypes.windll.user32.LockWorkStation()
+        _logger.warning("Windows workstation locked via LockWorkStation()")
+    except Exception as lock_err:
+        _logger.warning("Could not lock Windows workstation: %s", lock_err)
+    try:
+        import subprocess
+        import sys
+        shield_script = Path(__file__).resolve().parent / "lockdown_shield.py"
+        if shield_script.exists():
+            subprocess.Popen(
+                [sys.executable, str(shield_script)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "DETACHED_PROCESS", 0),
+            )
+            _logger.warning("Launched ASTRA fullscreen Lockdown Shield (%s)", shield_script)
+    except Exception as shield_err:
+        _logger.warning("Could not launch lockdown shield: %s", shield_err)
+
+
+def enforce_if_active(actor: str = "boot_watchdog") -> bool:
+    """Re-enforce lockdown after an unexpected reboot or forced power-off.
+
+    Returns True if emergency lockdown was active and re-enforced.
+    """
+    with _LOCK:
+        state = status()
+        if not state.get("active"):
+            return False
+        level = int(state.get("level") or 1)
+        _log_event(state, "boot_reenforce", actor, f"Re-enforced after restart (level={level})")
+        state["updated_at"] = _now()
+        _save_state(state)
+    _logger.warning("Emergency protocol still active at startup (level=%d) — re-enforcing!", level)
+    _enforce_os_lockdown()
+    return True
 
 
 def deactivate(*, recovery_code: str = "", actor: str = "unknown", force: bool = False) -> dict[str, Any]:
@@ -437,5 +462,14 @@ def handle_api_request(data: dict[str, Any]) -> dict[str, Any]:
             return {"error": f"Unknown action: {action}", "ok": False, "success": False}
     except Exception as e:
         return {"error": str(e), "ok": False, "success": False}
+
+
+if __name__ == "__main__":
+    import sys
+    if "--enforce" in sys.argv:
+        enforced = enforce_if_active("windows_boot_guard")
+        print(f"Emergency boot guard enforced={enforced}")
+    else:
+        print(json.dumps(status(), indent=2))
 
 

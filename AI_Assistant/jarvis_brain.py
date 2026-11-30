@@ -172,11 +172,21 @@ class JarvisBrain:
             return nlp_intent
 
         def has_any(words):
-            return any(word in cleaned for word in words)
+            for word in words:
+                w = word.strip()
+                if not w:
+                    continue
+                if any(c.isalnum() for c in w):
+                    if re.search(r'\b' + re.escape(w) + r'\b', cleaned):
+                        return True
+                elif w in cleaned:
+                    return True
+            return False
 
+        words = set(cleaned.split())
         if has_any(["bulb", "light", "lamp", "brightness", "dim", "bright", "%", "switch", "turn on", "turn off", "color"]):
             return "iot_control"
-        if has_any(["time", "date", "day", "today", "now"]):
+        if has_any(["what time", "current time", "time now", "tell me the time", "what date", "current date", "today's date", "what day is it"]) or (len(words) <= 4 and has_any(["time", "date", "day"])):
             return "time_date"
         if has_any(["weather", "temperature", "forecast", "rain", "sunny", "cloud"]):
             return "weather"
@@ -192,10 +202,9 @@ class JarvisBrain:
             return "greeting"
         if has_any(["thank", "thanks", "nandri"]):
             return "thanks"
-        words = set(cleaned.split())
-        if words & {"call", "dial", "ring"} or has_any(["call ", "phone ", "dial ", "ring "]):
+        if words & {"call", "dial", "ring"} or has_any(["call", "phone", "dial", "ring"]):
             return "phone_call"
-        if has_any(["text ", "sms ", "send sms", "send message", "whatsapp"]):
+        if has_any(["text", "sms", "send sms", "send message", "whatsapp"]):
             return "send_sms"
         if has_any(["calculate", "compute", "what is", "how much is", "solve",
                     "+", "-", "*", "/", "percent", "percentage"]):
@@ -203,7 +212,7 @@ class JarvisBrain:
             if any(c.isdigit() for c in cleaned):
                 return "info_request"
         if has_any(["who", "what", "why", "how", "tell me", "explain", "info", "information", "help",
-                    "define", "meaning of", "what does"]):
+                    "define", "meaning of", "what does", "update", "updates", "news", "latest", "headlines"]):
             return "info_request"
 
         if self.neural:

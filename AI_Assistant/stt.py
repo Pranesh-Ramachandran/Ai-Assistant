@@ -206,6 +206,25 @@ def _recognize_vosk(raw: bytes, rate: int) -> str:
         return ""
 
 
+def _recognize_vosk_grammar(raw: bytes, rate: int, phrases: list[str] | None = None) -> str:
+    """Run Vosk with a restricted grammar list (e.g. ['hey astra', 'astra', '[unk]']) for high wake accuracy."""
+    model = _get_vosk_model()
+    if not model:
+        return ""
+    grammar = phrases or ["hey astra", "astra", "[unk]"]
+    try:
+        rec = _KaldiRec(model, rate, json.dumps(grammar))
+        rec.AcceptWaveform(raw)
+        result = json.loads(rec.FinalResult())
+        text = _clean(result.get("text", ""))
+        # Strip [unk] tokens so only valid grammar hits remain
+        tokens = [t for t in text.split() if t.lower() != "[unk]"]
+        return " ".join(tokens).strip()
+    except Exception as e:
+        print(f"[STT] Vosk grammar error: {e}")
+        return ""
+
+
 AUDIO_LOCK = threading.RLock()
 
 

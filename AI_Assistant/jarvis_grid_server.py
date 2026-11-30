@@ -810,18 +810,42 @@ def _handle_wake_verify(handler: BaseHTTPRequestHandler) -> None:
             if not t:
                 return False
             low = t.lower().strip()
-            wake_pattern = r'\b(astra|hey\s*astra|hi\s*astra|ok\s*astra|hello\s*astra|astral|astro|astha|extra|ashtra|hastra|aastra|heystra|hey\s*star|hi\s*star|aster|esther)\b'
+            wake_pattern = r'\b(hey\s*astra|astra|hi\s*astra|ok\s*astra|hello\s*astra)\b'
             return bool(re.search(wake_pattern, low))
 
-        # Local Vosk STT (Fast offline: ~200ms)
+        # Local Vosk Grammar STT (restricted to 'hey astra' / 'astra' / '[unk]' — fast offline ~150ms)
         text = ""
         try:
-            from stt import _recognize_vosk
-            text = _recognize_vosk(raw_bytes, sample_rate) or ""
+            from stt import _recognize_vosk_grammar
+            text = _recognize_vosk_grammar(raw_bytes, sample_rate, ["hey astra", "astra", "[unk]"]) or ""
         except Exception:
             pass
 
         wake_match = _check_wake_text(text)
+
+        # Optional custom openWakeWord model hook (drop hey_astra.onnx in AI_Assistant/models/)
+        if not wake_match:
+            try:
+                from pathlib import Path as _Path
+                _oww_path = _Path(__file__).resolve().parent / "models" / "hey_astra.onnx"
+                if _oww_path.exists():
+                    from openwakeword.model import Model as _OwwModel
+                    global _OWW_MODEL
+                    if "_OWW_MODEL" not in globals() or _OWW_MODEL is None:
+                        _OWW_MODEL = _OwwModel(wakeword_models=[str(_oww_path)], inference_framework="onnx")
+                    _oww_MODEL_inst = _OWW_MODEL
+                    _oww_MODEL_inst.reset()
+                    _pcm_i16 = np.frombuffer(raw_bytes, dtype=np.int16)
+                    for _i in range(0, len(_pcm_i16), 1280):
+                        _frame = _pcm_i16[_i:_i + 1280]
+                        if len(_frame) == 1280:
+                            _preds = _oww_MODEL_inst.predict(_frame)
+                            if any(float(v) >= 0.50 for v in _preds.values()):
+                                wake_match = True
+                                text = "hey astra"
+                                break
+            except Exception as _oww_err:
+                logger.debug("[WakeVerify] openWakeWord skipped: %s", _oww_err)
 
         # Cloud STT fallback (check ALL alternative candidates via show_all=True)
         if not wake_match:

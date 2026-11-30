@@ -351,6 +351,10 @@ def identify(audio_data: np.ndarray, sample_rate: int = 16000) -> Tuple[str, flo
         if not _profile_cache:
             return ("Guest", 0.0)
 
+        # Reject near-silent audio so silence/ambient hum never matches Owner
+        if audio_data is None or len(audio_data) == 0 or float(np.sqrt(np.mean(audio_data ** 2))) < 0.008:
+            return ("Guest", 0.0)
+
         input_sig = extract_voice_signature(audio_data, sample_rate)
         if input_sig.size == 0 or input_sig.shape[1] < 10:
             return ("Guest", 0.0)
@@ -372,7 +376,7 @@ def identify(audio_data: np.ndarray, sample_rate: int = 16000) -> Tuple[str, flo
         # Cold-tolerant threshold = 0.38 (~65% conf)
         # Far-field room threshold = 0.42 (~55% conf)
         if best_dist <= DTW_FAR_FIELD_THRESHOLD:
-            conf = float(np.clip(1.0 - (best_dist / 0.58), 0.50, 0.99))
+            conf = float(np.clip(1.0 - (best_dist / 0.65), 0.25, 0.99))
             if best_dist <= DTW_STRICT_THRESHOLD:
                 label = best_name
             elif best_dist <= DTW_COLD_TOLERANT_THRESHOLD:

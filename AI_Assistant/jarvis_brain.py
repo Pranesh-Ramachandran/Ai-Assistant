@@ -238,16 +238,28 @@ class JarvisBrain:
         nlp_response = nlp_result.get("response") if nlp_result else None
 
         if intent == "greeting":
-            response = nlp_response or random.choice([
-                "Hi. What can I do for you?",
-                "Hello. What do you need?",
-                "Ready when you are.",
-            ])
+            hour = datetime.now().hour
+            if 5 <= hour < 12:
+                g_opts = [
+                    "Morning! Slept well? What's the plan today?",
+                    "Hey, good morning! How's the day starting off?",
+                ]
+            elif 12 <= hour < 17:
+                g_opts = [
+                    "Hey! How's your afternoon going?",
+                    "Hi there! What's on your mind?",
+                ]
+            else:
+                g_opts = [
+                    "Hey! How's your evening going?",
+                    "Hey there! Everything good? What are we up to?",
+                ]
+            response = random.choice(g_opts)
         elif intent == "thanks":
-            response = nlp_response or random.choice([
-                "You are welcome.",
-                "Any time.",
-                "Glad to help.",
+            response = random.choice([
+                "Anytime!",
+                "You got it!",
+                "No problem at all.",
             ])
         elif intent == "time_date":
             response = self.get_current_time_date()

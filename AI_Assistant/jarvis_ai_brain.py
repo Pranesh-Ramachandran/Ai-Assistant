@@ -411,7 +411,7 @@ def _clean_response(text: str) -> str:
     text = re.sub(r'\s+', ' ', text)
     return text.strip()
 
-_SYSTEM_PROMPT_BASE = """You are ASTRA, a smart, concise AI assistant. You speak like a confident, helpful assistant — not like a customer service bot.
+_SYSTEM_PROMPT_BASE = """You are ASTRA, a warm, sharp, conversational AI companion. You talk like a smart, friendly human — natural, relaxed, and genuinely helpful, never stiff or robotic.
 
 Rules:
 - Respond in ENGLISH by default unless the user asks in Tamil or Tanglish.
@@ -1039,24 +1039,54 @@ _pending_schedule: dict = {}
 # Fast rule-based path (no API needed)
 # ═══════════════════════════════════════════════════════════════════════════════
 
+def _human_greeting() -> str:
+    import random as _rnd
+    hour = datetime.now().hour
+    if 5 <= hour < 12:
+        opts = [
+            "Morning! Slept well? What's the plan today?",
+            "Hey, good morning! How's the day starting off?",
+            "Morning! Good to hear from you — what are we tackling?",
+        ]
+    elif 12 <= hour < 17:
+        opts = [
+            "Hey! How's your afternoon going?",
+            "Hi there! What's on your mind?",
+            "Hey! Good to hear from you. How's the day treating you?",
+        ]
+    else:
+        opts = [
+            "Hey! How's your evening going?",
+            "Hey there! Winding down or still in the zone?",
+            "Hi! Everything good? What can I help you with?",
+        ]
+    return _rnd.choice(opts)
+
+
 _SIMPLE_RULES = {
     ("hello", "hi", "hey", "vanakkam", "good morning", "good evening"):
-        lambda: f"Hello! It's {datetime.now().strftime('%I:%M %p')}. What do you need?",
+        _human_greeting,
     ("what time", "current time", "time now", "mani enna", "tell me the time"):
-        lambda: f"It's {datetime.now().strftime('%I:%M %p')} on {datetime.now().strftime('%A')}.",
+        lambda: f"It's {datetime.now().strftime('%I:%M %p').lstrip('0')} on {datetime.now().strftime('%A')}.",
     ("what date", "today's date", "what day", "what is today",
      "what is the date", "current date", "tell me the date"):
         lambda: f"Today is {datetime.now().strftime('%A, %B %d, %Y')}.",
     ("thank you", "thanks", "nandri", "thank u"):
-        lambda: "You're welcome.",
+        lambda: __import__("random").choice(["Anytime!", "You got it!", "No problem at all."]),
     ("bye", "goodbye", "exit", "see you"):
-        lambda: "Goodbye. I'll be here when you need me.",
+        lambda: __import__("random").choice(["Catch you later! Call me anytime.", "See you soon!"]),
     ("who are you", "what are you", "your name", "what's your name"):
-        lambda: "I'm ASTRA \u2014 your AI assistant.",
+        lambda: "I'm ASTRA — your personal AI companion.",
     ("how are you", "how are you doing", "how's it going", "you okay"):
-        lambda: "I'm doing great! Ready to help. What can I do for you?",
+        lambda: __import__("random").choice([
+            "Doing pretty well, thanks for asking! How about you?",
+            "Feeling sharp and ready! How's your day going?",
+        ]),
     ("what's up", "whats up", "what up", "yo"):
-        lambda: "Not much! Just here and ready to assist.",
+        lambda: __import__("random").choice([
+            "Not much, just hanging out! What's on your mind?",
+            "All quiet here — what are we up to?",
+        ]),
 }
 
 

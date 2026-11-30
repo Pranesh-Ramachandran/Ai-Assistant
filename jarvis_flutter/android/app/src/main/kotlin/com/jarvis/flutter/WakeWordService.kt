@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -14,9 +16,11 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.ContactsContract
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.NotificationCompat
+import org.json.JSONObject
 import java.util.Locale
 import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.plugin.common.MethodChannel
@@ -171,12 +175,18 @@ class WakeWordService : Service() {
                                 speakStandbySignoff(showOnOverlay = true)
                                 return@post
                             }
-                            if (transcript.isNotBlank()) {
+                            val localReply = if (transcript.isNotBlank()) {
                                 executeBackgroundDeviceActionIfAny(transcript)
+                            } else {
+                                null
                             }
-                            if (ttsReady && reply.isNotBlank()) {
-                                tts?.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "astra_reply_${System.currentTimeMillis()}")
-                            } else if (reply.isNotBlank()) {
+                            val finalReply = localReply ?: reply
+                            if (localReply != null) {
+                                overlayManager?.updateOverlay(state = "speaking", text = finalReply, query = transcript)
+                            }
+                            if (ttsReady && finalReply.isNotBlank()) {
+                                tts?.speak(finalReply, TextToSpeech.QUEUE_FLUSH, null, "astra_reply_${System.currentTimeMillis()}")
+                            } else if (finalReply.isNotBlank()) {
                                 overlayManager?.hideOverlay(2500)
                             }
                         } finally {
@@ -256,7 +266,7 @@ class WakeWordService : Service() {
         super.onTaskRemoved(rootIntent)
     }
 
-    private fun executeBackgroundDeviceActionIfAny(transcript: String) {
+    private fun executeBackgroundDeviceActionIfAny(transcript: String): String? {
         val low = transcript.trim().lowercase()
         val openMatch = Regex("""^(?:open|launch|start)\s+(?:the\s+app\s+|app\s+)?(.+)$""").find(low)
         if (openMatch != null) {
@@ -282,10 +292,95 @@ class WakeWordService : Service() {
                     }
                     if (launch != null) {
                         startActivity(launch)
+                        return "Opening $query."
                     }
                 }
             } catch (_: Exception) {}
+            return null
         }
+
+        val callMatch = Regex("""^(?:please\s+)?(?:call|phone|dial|ring)\s+(?:my\s+|the\s+)?(.+)$""").find(low)
+        if (callMatch != null) {
+            val rawTarget = callMatch.groupValues[1].trim().replace(Regex("""[?.!]+$"""), "")
+            if (rawTarget.isNotBlank()) {
+                val resolved = resolveContactForBackgroundCall(rawTarget)
+                if (resolved != null) {
+                    val (displayName, number) = resolved
+                    val cleanNumber = number.replace(Regex("[^+0-9*#]"), "")
+                    if (cleanNumber.isNotEmpty()) {
+                        val telUri = Uri.parse("tel:$cleanNumber")
+                        val canCall = checkSelfPermission(android.Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+                        val intent = Intent(if (canCall) Intent.ACTION_CALL else Intent.ACTION_DIAL, telUri).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        try {
+                            startActivity(intent)
+                            return "Calling $displayName now."
+                        } catch (_: Exception) {}
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun resolveContactForBackgroundCall(target: String): Pair<String, String>? {
+        val targetLow = target.lowercase().trim()
+        // 1. Check Flutter QuickContactsService SharedPreferences
+        try {
+            val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+            val raw = prefs.getString("flutter.jarvis_quick_contacts_v1", null)
+            if (!raw.isNullOrBlank()) {
+                val json = JSONObject(raw)
+                val keys = json.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val obj = json.optJSONObject(k) ?: continue
+                    val displayName = obj.optString("displayName", k)
+                    val number = obj.optString("number", "")
+                    if (number.isNotBlank() && (k.lowercase().contains(targetLow) || displayName.lowercase().contains(targetLow))) {
+                        return displayName to number
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+
+        // 2. Check Android ContactsContract if READ_CONTACTS is granted
+        if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+            try {
+                val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+                val projection = arrayOf(
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER
+                )
+                val selection = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?"
+                val selectionArgs = arrayOf("%$target%")
+                contentResolver.query(uri, projection, selection, selectionArgs, null)?.use { cursor ->
+                    val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                    val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                    var fallback: Pair<String, String>? = null
+                    while (cursor.moveToNext() && nameIdx != -1 && numIdx != -1) {
+                        val name = cursor.getString(nameIdx) ?: continue
+                        val num = cursor.getString(numIdx) ?: continue
+                        val nameLow = name.lowercase()
+                        if (nameLow == targetLow || nameLow.startsWith(targetLow)) {
+                            return name to num
+                        }
+                        if (fallback == null) {
+                            fallback = name to num
+                        }
+                    }
+                    if (fallback != null) return fallback
+                }
+            } catch (_: Exception) {}
+        }
+
+        // 3. Direct phone number digits
+        val digits = target.replace(Regex("[^+0-9]"), "")
+        if (digits.length >= 5) {
+            return target to digits
+        }
+        return null
     }
 
     // ── Foreground notification ────────────────────────────────────────────

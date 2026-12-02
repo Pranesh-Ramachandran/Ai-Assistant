@@ -2,6 +2,7 @@ package com.jarvis.flutter
 
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -10,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -80,7 +82,37 @@ class OverlayManager private constructor(private val context: Context) {
         }
     }
 
+    fun isDeviceLocked(): Boolean {
+        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        return km?.isKeyguardLocked == true
+    }
+
     fun showOverlay(state: String = "listening", initialText: String = "Listening...") {
+        if (isDeviceLocked()) {
+            mainHandler.post {
+                hideRunnable?.let { mainHandler.removeCallbacks(it) }
+                hideRunnable = null
+                userInteracted = false
+                try {
+                    val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                    @Suppress("DEPRECATION")
+                    val wl = pm?.newWakeLock(
+                        PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                        "astra:lockscreen_wake"
+                    )
+                    wl?.acquire(8000L)
+                } catch (_: Exception) {}
+
+                val lockIntent = Intent(context, LockScreenOverlayActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    putExtra("state", state)
+                    putExtra("text", initialText)
+                }
+                context.startActivity(lockIntent)
+            }
+            return
+        }
+
         if (!hasPermission()) return
         if (MainActivity.isAppInForeground) return
 
@@ -245,6 +277,11 @@ class OverlayManager private constructor(private val context: Context) {
         amplitude: Float? = null,
         query: String? = null,
     ) {
+        val lockActivity = LockScreenOverlayActivity.currentInstance
+        if (lockActivity != null) {
+            lockActivity.updateState(state, text, amplitude, query)
+            return
+        }
         if (!isShowing || overlayView == null) return
 
         mainHandler.post {
@@ -302,6 +339,9 @@ class OverlayManager private constructor(private val context: Context) {
 
         hideRunnable = Runnable {
             if (delayMs > 0 && userInteracted) return@Runnable
+            LockScreenOverlayActivity.currentInstance?.let { lockAct ->
+                lockAct.finish()
+            }
             val view = overlayView ?: return@Runnable
             if (!isShowing) {
                 cleanupView(view)
@@ -348,5 +388,5 @@ class OverlayManager private constructor(private val context: Context) {
         }
     }
 
-    fun isShowing(): Boolean = isShowing
+    fun isShowing(): Boolean = isShowing || LockScreenOverlayActivity.currentInstance != null
 }

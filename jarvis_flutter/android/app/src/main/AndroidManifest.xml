@@ -85,6 +85,16 @@
             </intent-filter>
         </activity>
 
+        <!-- Lock-screen assistant bottom sheet -->
+        <activity
+            android:name=".LockScreenOverlayActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showOnLockScreen="true"
+            android:turnScreenOn="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <!-- Flutter metadata -->
         <meta-data
             android:name="flutterEmbedding"

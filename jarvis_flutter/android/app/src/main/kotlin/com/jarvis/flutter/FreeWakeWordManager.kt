@@ -585,6 +585,7 @@ class FreeWakeWordManager private constructor(private val context: Context) {
     }
 
     private fun sendBackgroundCommandToServer(samples: ShortArray) {
+        val isLocked = OverlayManager.getInstance(context).isDeviceLocked()
         val byteBuffer = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
         for (s in samples) byteBuffer.putShort(s)
         val pcmBytes = byteBuffer.array()
@@ -610,6 +611,7 @@ class FreeWakeWordManager private constructor(private val context: Context) {
                 val payload = JSONObject().apply {
                     put("audio_b64", b64Audio)
                     put("sample_rate", SAMPLE_RATE)
+                    put("require_owner_voice", isLocked)
                 }.toString().toByteArray()
                 conn.outputStream.use { it.write(payload) }
 
@@ -619,15 +621,16 @@ class FreeWakeWordManager private constructor(private val context: Context) {
                         prefs.edit().putString("last_working_server_url", baseUrl).apply()
                     }
                     val json = JSONObject(conn.inputStream.bufferedReader().readText())
-                    val transcript = json.optString("transcript", "")
+                    val rejectedVoice = json.optBoolean("rejected_voice", false)
+                    val transcript = if (rejectedVoice) "" else json.optString("transcript", "")
                     val reply = json.optString("reply", "")
-                    log("CMD", "Background STT: '$transcript' -> '$reply'")
+                    log("CMD", "Background STT (locked=$isLocked, rejected=$rejectedVoice): '$transcript' -> '$reply'")
                     if (reply.isNotBlank() || transcript.isNotBlank()) {
                         mainHandler.post {
                             OverlayManager.getInstance(context).updateOverlay(
                                 state = "speaking",
                                 text = if (reply.isNotBlank()) reply else transcript,
-                                query = transcript,
+                                query = if (rejectedVoice) null else transcript,
                             )
                             onBackgroundCommandResult?.invoke(transcript, reply)
                         }
@@ -639,7 +642,18 @@ class FreeWakeWordManager private constructor(private val context: Context) {
             }
         }
 
-        // Offline / Laptop-off fallback: transcribe command locally with on-device Vosk!
+        // Security: when phone is locked, NEVER execute commands offline without Voice ID verification!
+        if (isLocked) {
+            val denyMsg = "Cannot verify voice signature offline. Unlock your phone to continue."
+            log("CMD", "Lock-screen command blocked offline (Voice ID required).")
+            mainHandler.post {
+                OverlayManager.getInstance(context).updateOverlay(state = "speaking", text = denyMsg)
+                onBackgroundCommandResult?.invoke("", denyMsg)
+            }
+            return
+        }
+
+        // Offline / Laptop-off fallback (unlocked only): transcribe command locally with on-device Vosk!
         val voskModel = localVoskModel
         if (voskModel != null) {
             try {

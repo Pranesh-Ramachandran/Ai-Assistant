@@ -920,6 +920,25 @@ def _handle_voice_command(handler: BaseHTTPRequestHandler) -> None:
             audio_float = np.clip(audio_float * gain, -1.0, 1.0)
             raw_bytes = (audio_float * 32767.0).astype(np.int16).tobytes()
 
+        # Strict Owner Voice ID gate for lock-screen commands
+        if bool(data.get("require_owner_voice")):
+            try:
+                import voice_id
+                auth, speaker, conf = voice_id.verify_owner_voice(audio_float, sample_rate=sample_rate, min_confidence=0.25)
+                is_owner = bool(auth and "Owner" in (speaker or ""))
+            except Exception as ve:
+                logger.warning("[VoiceCommand] Voice ID verification error: %s", ve)
+                is_owner, speaker, conf = False, "Guest", 0.0
+            if not is_owner:
+                logger.warning("[VoiceCommand] REJECTED on lock screen (speaker=%s, conf=%.2f)", speaker, conf)
+                _send_json(handler, {
+                    "success": True,
+                    "transcript": "",
+                    "reply": "Voice signature not recognized. Unlock your phone to continue.",
+                    "rejected_voice": True,
+                })
+                return
+
         audio_data = sr.AudioData(raw_bytes, sample_rate, 2)
         transcript = ""
         try:

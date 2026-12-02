@@ -184,8 +184,9 @@ class WakeWordService : Service() {
                             if (localReply != null) {
                                 overlayManager?.updateOverlay(state = "speaking", text = finalReply, query = transcript)
                             }
+                            val uttPrefix = if (transcript.isBlank()) "astra_goodbye_" else "astra_reply_"
                             if (ttsReady && finalReply.isNotBlank()) {
-                                tts?.speak(finalReply, TextToSpeech.QUEUE_FLUSH, null, "astra_reply_${System.currentTimeMillis()}")
+                                tts?.speak(finalReply, TextToSpeech.QUEUE_FLUSH, null, "$uttPrefix${System.currentTimeMillis()}")
                             } else if (finalReply.isNotBlank()) {
                                 overlayManager?.hideOverlay(2500)
                             }

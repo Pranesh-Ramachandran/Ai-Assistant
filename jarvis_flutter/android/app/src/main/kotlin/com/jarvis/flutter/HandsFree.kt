@@ -22,12 +22,20 @@ import org.json.JSONObject
 
 /** Runs parsed voice commands with multi-turn WhatsApp flow, contact aliases, BitChord play, and audio ducking. */
 object HandsFree {
+    data class PendingMessage(val displayName: String, val number: String, val body: String)
+
     private val main = Handler(Looper.getMainLooper())
-    private var pending: Cmd.Message? = null
+    private var pending: PendingMessage? = null
     private var pendingAt = 0L
     private var awaitingWhatsappContact = false
     private var whatsappContextAt = 0L
     private var focusRequest: AudioFocusRequest? = null
+    val recentHistory: ArrayDeque<String> = ArrayDeque()
+
+    private fun recordHistory(heard: String, action: String) {
+        recentHistory.addFirst("$heard -> $action")
+        while (recentHistory.size > 20) recentHistory.removeLast()
+    }
 
     private fun prefs(c: Context) = c.getSharedPreferences("astra_prefs", Context.MODE_PRIVATE)
     fun isOn(c: Context) = prefs(c).getBoolean("hands_free", false)
@@ -93,7 +101,7 @@ object HandsFree {
             if (waiting.body.isEmpty()) {
                 pending = null
                 if (HandsFreeParser.isNo(transcript)) say("Cancelled, sir.")
-                else draft(Cmd.Message(waiting.to, transcript.trim()), say)
+                else setDraftWithResolved(waiting.displayName, waiting.number, transcript.trim(), say)
                 return true
             }
             if (HandsFreeParser.isYes(transcript)) {
@@ -118,18 +126,21 @@ object HandsFree {
                 return true
             }
             if (HandsFreeParser.parse(transcript) == null && cleaned.split(" ").size <= 3) {
-                val matches = contacts(c, cleaned)
-                if (matches.isNotEmpty()) {
-                    awaitingWhatsappContact = false
-                    if (matches.size == 1) {
-                        draft(Cmd.Message(matches[0].first, ""), say)
-                    } else {
-                        val names = matches.take(3).joinToString(", ") { it.first }
+                val resolved = resolveContact(c, cleaned)
+                when (resolved) {
+                    is ContactMatcher.MatchResult.Exact -> {
+                        awaitingWhatsappContact = false
+                        setDraftWithResolved(resolved.contact.displayName, resolved.contact.number, "", say)
+                        return true
+                    }
+                    is ContactMatcher.MatchResult.Ambiguous -> {
+                        val names = resolved.candidates.take(3).joinToString(", ") { it.displayName }
                         say("I found $names. Say the full contact name, sir.")
                         awaitingWhatsappContact = true
                         whatsappContextAt = now
+                        return true
                     }
-                    return true
+                    is ContactMatcher.MatchResult.NotFound -> Unit
                 }
             }
             awaitingWhatsappContact = false
@@ -239,7 +250,20 @@ object HandsFree {
                             } ?: find { it.isCheckable } ?: return@retry false
                             sw.isChecked == cmd.on || click(sw)
                         },
-                        done = { say("${cmd.kind} ${if (cmd.on) "on" else "off"}, sir.") }
+                        done = {
+                            val verified = if (cmd.kind == "wifi") {
+                                val wm = c.applicationContext.getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+                                wm?.isWifiEnabled == cmd.on
+                            } else {
+                                val bm = c.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
+                                bm?.adapter?.isEnabled == cmd.on
+                            }
+                            if (verified) {
+                                say("${cmd.kind} ${if (cmd.on) "on" else "off"}, sir.")
+                            } else {
+                                say("I tapped the ${cmd.kind} switch, but couldn't confirm it changed.")
+                            }
+                        }
                     )
                 }
                 is Cmd.Connect -> {
@@ -248,10 +272,68 @@ object HandsFree {
                         find { it.text?.toString()?.contains(cmd.name, true) == true }?.let { click(it) } == true
                     }) { say("Tapped ${cmd.name}, sir. It should connect if it's saved.") }
                 }
-                is Cmd.Message -> draft(cmd, say)
+                is Cmd.Message -> draft(c, cmd, say)
                 is Cmd.Tap -> say(if (ScreenReaderService.instance?.clickByText(cmd.label) == true) "Tapped." else "I couldn't find ${cmd.label}.")
                 is Cmd.Type -> say(if (ScreenReaderService.instance?.inputText(cmd.text) == true) "Typed." else "I couldn't find a text box.")
                 is Cmd.Open -> open(c, cmd.app, say)
+                is Cmd.ReadLastMessage -> {
+                    val msg = AstraNotificationListener.lastMessage
+                    when {
+                        msg == null -> say("No recent messages, sir.")
+                        msg.isSensitive -> say("Security message from ${msg.sender}. I won't read it aloud.")
+                        else -> say("${msg.sender} says: ${msg.text}")
+                    }
+                    recordHistory("read message", msg?.sender ?: "none")
+                }
+                is Cmd.ReplyLastMessage -> {
+                    val msg = AstraNotificationListener.lastMessage
+                    if (msg == null) {
+                        say("No recent message to reply to, sir.")
+                    } else if (AstraNotificationListener.sendQuickReply(c, cmd.body)) {
+                        say("Replied to ${msg.sender}, sir.")
+                        recordHistory("reply ${msg.sender}", cmd.body)
+                    } else {
+                        say("Couldn't send quick reply. Enable ASTRA Message Reader in notification access.")
+                    }
+                }
+                is Cmd.Navigate -> {
+                    val uri = if (cmd.nearby) {
+                        Uri.parse("geo:0,0?q=${Uri.encode(cmd.destination)}")
+                    } else {
+                        Uri.parse("google.navigation:q=${Uri.encode(cmd.destination)}")
+                    }
+                    start(c, Intent(Intent.ACTION_VIEW, uri).setPackage("com.google.android.apps.maps"))
+                    say(if (cmd.nearby) "Searching for ${cmd.destination} nearby in Maps, sir." else "Starting route to ${cmd.destination}, sir.")
+                    recordHistory("navigate", cmd.destination)
+                }
+                is Cmd.WhereParked -> {
+                    val loc = CarBluetoothReceiver.getParkedLocation(c)
+                    if (loc == null) {
+                        say("I don't have a saved parking pin yet, sir.")
+                    } else {
+                        val (lat, lon, ts) = loc
+                        val timeStr = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(java.util.Date(ts))
+                        start(c, Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lon?q=$lat,$lon(Parked+Car)")).setPackage("com.google.android.apps.maps"))
+                        say("Opening your car location saved at $timeStr, sir.")
+                    }
+                }
+                is Cmd.CallContact -> {
+                    when (val resolved = resolveContact(c, cmd.target)) {
+                        is ContactMatcher.MatchResult.Exact -> {
+                            val canCall = c.checkSelfPermission(android.Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+                            start(c, Intent(if (canCall) Intent.ACTION_CALL else Intent.ACTION_DIAL, Uri.parse("tel:${resolved.contact.number}")))
+                            say("Calling ${resolved.contact.displayName}, sir.")
+                            recordHistory("call", resolved.contact.displayName)
+                        }
+                        is ContactMatcher.MatchResult.Ambiguous -> {
+                            val names = resolved.candidates.take(3).joinToString(", ") { it.displayName }
+                            say("Which one do you mean: $names? Say the full contact name.")
+                        }
+                        is ContactMatcher.MatchResult.NotFound -> {
+                            say("I couldn't find ${cmd.target} in your contacts, sir.")
+                        }
+                    }
+                }
             }
         } catch (_: Exception) {
             say("That didn't work, sir.")
@@ -325,23 +407,35 @@ object HandsFree {
         }
     }
 
-    private fun draft(m: Cmd.Message, say: (String) -> Unit) {
-        pending = m
+    private fun setDraftWithResolved(displayName: String, number: String, body: String, say: (String) -> Unit) {
+        pending = PendingMessage(displayName, number, body)
         pendingAt = System.currentTimeMillis()
-        say(if (m.body.isEmpty()) "What should I tell ${m.to}?" else "To ${m.to}: ${m.body}. Send it?")
+        say(if (body.isEmpty()) "What should I tell $displayName?" else "To $displayName: $body. Send it?")
     }
 
-    /** Matches QuickContacts + relationship aliases + Android ContactsContract. */
-    private fun contacts(c: Context, name: String): List<Pair<String, String>> {
-        val low = name.lowercase().trim()
-        val aliases = when (low) {
-            "brother", "bro" -> listOf("brother", "bro", "anna", "thambi")
-            "sister", "sis" -> listOf("sister", "sis", "akka", "thangachi")
-            "mom", "mother", "amma", "mummy" -> listOf("mom", "mother", "amma", "mummy")
-            "dad", "father", "appa", "papa", "daddy" -> listOf("dad", "father", "appa", "papa", "daddy")
-            else -> listOf(low)
+    /** Resolve contact strictly BEFORE confirming so read-back uses saved name and exact number. */
+    private fun draft(c: Context, m: Cmd.Message, say: (String) -> Unit) {
+        when (val resolved = resolveContact(c, m.to)) {
+            is ContactMatcher.MatchResult.Exact ->
+                setDraftWithResolved(resolved.contact.displayName, resolved.contact.number, m.body, say)
+            is ContactMatcher.MatchResult.Ambiguous -> {
+                val names = resolved.candidates.take(3).joinToString(", ") { it.displayName }
+                say("Which one do you mean: $names? Say the full contact name.")
+            }
+            is ContactMatcher.MatchResult.NotFound ->
+                say("I couldn't find ${m.to} in your contacts.")
         }
-        val found = mutableListOf<Pair<String, String>>()
+    }
+
+    private fun resolveContact(c: Context, name: String): ContactMatcher.MatchResult {
+        val raw = loadAllContacts(c, name)
+        return ContactMatcher.resolve(name, raw)
+    }
+
+    /** Loads matching candidates from QuickContacts + Android ContactsContract for ContactMatcher. */
+    private fun loadAllContacts(c: Context, query: String): List<ContactMatcher.ContactEntry> {
+        val aliases = ContactMatcher.aliasesFor(query)
+        val found = mutableListOf<ContactMatcher.ContactEntry>()
 
         // 1. QuickContactsService prefs
         try {
@@ -354,10 +448,9 @@ object HandsFree {
                     val k = keys.next()
                     val obj = json.optJSONObject(k) ?: continue
                     val displayName = obj.optString("displayName", k)
-                    var digits = obj.optString("number", "").filter(Char::isDigit).trimStart('0')
-                    if (digits.length == 10) digits = "91$digits"
-                    if (digits.isNotEmpty() && aliases.any { a -> k.lowercase().contains(a) || displayName.lowercase().contains(a) }) {
-                        found.add(displayName to digits)
+                    val number = obj.optString("number", "")
+                    if (number.isNotBlank() && aliases.any { a -> k.lowercase().contains(a) || displayName.lowercase().contains(a) }) {
+                        found.add(ContactMatcher.ContactEntry(displayName, number))
                     }
                 }
             }
@@ -374,26 +467,19 @@ object HandsFree {
                     null
                 )?.use {
                     while (it.moveToNext()) {
-                        var digits = it.getString(1).orEmpty().filter(Char::isDigit).trimStart('0')
-                        if (digits.length == 10) digits = "91$digits" // assumes Indian numbers
-                        if (digits.isNotEmpty()) found.add(it.getString(0).orEmpty() to digits)
+                        val disp = it.getString(0).orEmpty()
+                        val num = it.getString(1).orEmpty()
+                        if (disp.isNotBlank() && num.isNotBlank()) {
+                            found.add(ContactMatcher.ContactEntry(disp, num))
+                        }
                     }
                 }
             }
         }
-        val exact = found.filter { f -> aliases.any { a -> f.first.equals(a, true) } }
-        return (if (exact.isNotEmpty()) exact else found).distinctBy { it.second }
+        return found
     }
 
-    private fun send(c: Context, m: Cmd.Message, say: (String) -> Unit) {
-        val matches = contacts(c, m.to)
-        if (matches.size != 1) {
-            say(
-                if (matches.isEmpty()) "I couldn't find ${m.to} in your contacts."
-                else "I found more than one number for ${m.to}. Say the full contact name."
-            )
-            return
-        }
+    private fun send(c: Context, m: PendingMessage, say: (String) -> Unit) {
         val pm = c.packageManager
         val waPkg = when {
             pm.getLaunchIntentForPackage("com.whatsapp") != null -> "com.whatsapp"
@@ -405,12 +491,12 @@ object HandsFree {
         }
         start(
             c,
-            Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/${matches[0].second}?text=${Uri.encode(m.body)}"))
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/${m.number}?text=${Uri.encode(m.body)}"))
                 .setPackage(waPkg)
         )
         retry(say, "The message is typed in WhatsApp but I couldn't press send.", {
             find(waPkg) { it.viewIdResourceName == "$waPkg:id/send" }?.let { click(it) } == true
-        }) { say("Sent to ${matches[0].first}, sir.") }
+        }) { say("Sent to ${m.displayName}, sir.") }
     }
 
     private fun retry(say: (String) -> Unit, fail: String, attempt: () -> Boolean, left: Int = 6, done: () -> Unit = { say("Done, sir.") }) {

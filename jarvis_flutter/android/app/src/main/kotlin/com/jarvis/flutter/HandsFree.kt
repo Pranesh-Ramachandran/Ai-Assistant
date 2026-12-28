@@ -98,21 +98,37 @@ object HandsFree {
         // 1. Multi-turn WhatsApp draft confirmation
         val waiting = pending?.takeIf { now - pendingAt < 30_000 }
         if (waiting != null) {
-            if (waiting.body.isEmpty()) {
-                pending = null
-                if (HandsFreeParser.isNo(transcript)) say("Cancelled, sir.")
-                else setDraftWithResolved(waiting.displayName, waiting.number, transcript.trim(), say)
-                return true
-            }
-            if (HandsFreeParser.isYes(transcript)) {
-                pending = null
-                runCatching { send(c, waiting, say) }.onFailure { say("I couldn't open WhatsApp.") }
-                return true
-            }
-            if (HandsFreeParser.isNo(transcript)) {
-                pending = null
-                say("Cancelled, sir.")
-                return true
+            when (HandsFreeParser.evaluateDraftReply(waiting.body, transcript)) {
+                HandsFreeParser.DraftDecision.CANCEL -> {
+                    pending = null
+                    say("Cancelled, sir.")
+                    return true
+                }
+                HandsFreeParser.DraftDecision.SEND -> {
+                    pending = null
+                    runCatching { send(c, waiting, say) }.onFailure { say("I couldn't open WhatsApp.") }
+                    return true
+                }
+                HandsFreeParser.DraftDecision.REPROMPT_CONFIRM -> {
+                    pending = waiting
+                    pendingAt = now
+                    say("Sorry, say yes to send to ${waiting.displayName}, or no to cancel.")
+                    return true
+                }
+                HandsFreeParser.DraftDecision.CONTROL_WHILE_AWAITING_BODY -> {
+                    pending = null
+                    val cmd = HandsFreeParser.parse(transcript)
+                    if (cmd != null) {
+                        run(c, cmd, say)
+                    } else {
+                        say("Message cancelled, sir.")
+                    }
+                    return true
+                }
+                HandsFreeParser.DraftDecision.SET_BODY -> {
+                    setDraftWithResolved(waiting.displayName, waiting.number, transcript.trim(), say)
+                    return true
+                }
             }
         }
         pending = null

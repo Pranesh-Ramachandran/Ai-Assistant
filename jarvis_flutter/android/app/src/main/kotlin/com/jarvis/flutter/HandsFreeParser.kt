@@ -12,6 +12,11 @@ object HandsFreeParser {
         data class Tap(val label: String) : Cmd()
         data class Type(val text: String) : Cmd()
         data class Open(val app: String) : Cmd()
+        data class ReadLastMessage(val dummy: Boolean = true) : Cmd()
+        data class ReplyLastMessage(val body: String) : Cmd()
+        data class Navigate(val destination: String, val nearby: Boolean = false) : Cmd()
+        data class WhereParked(val dummy: Boolean = true) : Cmd()
+        data class CallContact(val target: String) : Cmd()
     }
 
     fun clean(raw: String): String = raw.trim().lowercase()
@@ -26,8 +31,61 @@ object HandsFreeParser {
     private fun stripLeadingArticle(s: String): String =
         s.trim().replace(Regex("^(?:my|the|a|an)\\s+"), "").trim()
 
+    enum class DraftDecision {
+        SEND,
+        CANCEL,
+        SET_BODY,
+        REPROMPT_CONFIRM,
+        CONTROL_WHILE_AWAITING_BODY,
+    }
+
+    private val noExact = setOf(
+        "no", "nope", "nah", "cancel", "cancel it", "don't send", "dont send",
+        "do not send", "don't send it", "dont send it", "do not send it",
+        "stop", "abort", "never mind", "nevermind", "forget it", "skip"
+    )
+    private val noPattern = Regex(
+        "^(?:no|nope|nah)(?:\\s+(?:please|thanks|thank you|cancel|cancel it|stop|abort|never ?mind|don'?t send(?: it)?|do not send(?: it)?))+$"
+    )
+    private val controlWords = setOf(
+        "cancel", "cancel it", "cancel all", "stop", "abort", "emergency stop",
+        "pause", "pause music", "pause the music", "pause song", "pause the song",
+        "resume", "resume music", "continue", "next", "next song", "next track",
+        "previous", "previous song", "previous track", "volume up", "volume down",
+        "turn volume up", "turn volume down", "mute", "unmute", "quiet",
+        "exit", "quit", "never mind", "nevermind", "hands free off", "handsfree off",
+        "driving mode off", "stop hands free", "turn off hands free", "disable hands free",
+        "stop driving mode", "turn off driving mode", "disable driving mode"
+    )
+
     fun isYes(raw: String) = clean(raw) in setOf("yes", "yeah", "yep", "yes send", "send", "send it", "yes send it", "confirm", "sure", "okay", "ok")
-    fun isNo(raw: String) = clean(raw) in setOf("no", "nope", "cancel", "don't send", "dont send", "do not send", "stop", "never mind", "nevermind")
+    fun isNo(raw: String): Boolean {
+        val t = clean(raw)
+        return t in noExact || noPattern.matches(t)
+    }
+
+    /** True if the utterance is a control command and must never become a message body. */
+    fun isControlCommand(raw: String): Boolean {
+        val t = clean(raw)
+        if (t.isEmpty()) return false
+        return t in controlWords || isNo(t)
+    }
+
+    /** Decides how to handle a reply while a WhatsApp draft is pending. */
+    fun evaluateDraftReply(pendingBody: String, transcript: String): DraftDecision {
+        if (pendingBody.isEmpty()) {
+            return when {
+                isNo(transcript) -> DraftDecision.CANCEL
+                isControlCommand(transcript) -> DraftDecision.CONTROL_WHILE_AWAITING_BODY
+                else -> DraftDecision.SET_BODY
+            }
+        }
+        return when {
+            isYes(transcript) -> DraftDecision.SEND
+            isNo(transcript) -> DraftDecision.CANCEL
+            else -> DraftDecision.REPROMPT_CONFIRM
+        }
+    }
 
     /** Parse one or more chained commands (e.g. "turn on bluetooth and play music"). */
     fun parseAll(raw: String): List<Cmd> {
@@ -75,6 +133,22 @@ object HandsFreeParser {
 
         m("(?:tap|click|press)(?: on)? (.+)")?.let { return Cmd.Tap(it[1]) }
         m("type (.+)")?.let { return Cmd.Type(it[1]) }
+
+        // Incoming message read-aloud & quick voice reply (stays on device)
+        if (m("(?:read it|read(?: the)?(?: last)? message|what did (?:they|he|she) say)") != null) return Cmd.ReadLastMessage()
+        m("(?:reply|tell (?:them|him|her))(?: saying| that)? (.+)")?.let { return Cmd.ReplyLastMessage(it[1]) }
+
+        // Navigation & parking memory
+        if (m("where (?:did i park|is my car|did i leave my car)|find my car|parked location") != null) return Cmd.WhereParked()
+        m("(?:take me to|navigate to|route to|directions to) (.+)")?.let { return Cmd.Navigate(it[1], false) }
+        m("find (?:a |an )?(.+?)(?: nearby| near me)")?.let { return Cmd.Navigate(it[1], true) }
+
+        // Tamil / Tanglish everyday commands
+        m("(.+?)[\\s-]+(?:ku|ukku) call pannu")?.let { return Cmd.CallContact(it[1].trim()) }
+        m("(.+?) open pannu")?.let { return Cmd.Open(it[1].trim()) }
+        if (m("paattu podu|pattu podu|music podu") != null) return Cmd.Media("play")
+        if (m("niruthu|paattu niruthu") != null) return Cmd.Media("pause")
+
         m("(?:open|launch) (?:the )?(.+?)(?: app)?")?.let { return Cmd.Open(it[1]) }
         return null
     }
@@ -85,6 +159,7 @@ object HandsFreeParser {
     /** A message body is only risky if it carries a secret; "I'll pay you later" is fine. */
     fun isSensitive(cmd: Cmd): Boolean = when (cmd) {
         is Cmd.Message -> secrets.containsMatchIn(cmd.body)
+        is Cmd.ReplyLastMessage -> secrets.containsMatchIn(cmd.body)
         is Cmd.Tap -> risky.containsMatchIn(cmd.label)
         is Cmd.Type -> risky.containsMatchIn(cmd.text)
         is Cmd.Open -> risky.containsMatchIn(cmd.app)

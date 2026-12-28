@@ -58,6 +58,15 @@ class HandsFreeParserTest {
     }
 
     @Test
+    fun timerCommandsParseDurationsAndLabels() {
+        assertEquals(listOf(Cmd.SetTimer(300)), HandsFreeParser.parseAll("set a timer for 5 minutes"))
+        assertEquals(listOf(Cmd.SetTimer(90)), HandsFreeParser.parseAll("set a timer for 1 minute and 30 seconds"))
+        assertEquals(listOf(Cmd.SetTimer(120, "tea")), HandsFreeParser.parseAll("set a timer for 2 minutes for tea"))
+        assertEquals(listOf(Cmd.SetTimer(600)), HandsFreeParser.parseAll("set a 10 minute timer"))
+        assertEquals(listOf(Cmd.SetTimer(3600)), HandsFreeParser.parseAll("timer for an hour"))
+    }
+
+    @Test
     fun unknownPhraseReturnsNull() {
         assertNull(HandsFreeParser.parse("how is the weather today"))
     }

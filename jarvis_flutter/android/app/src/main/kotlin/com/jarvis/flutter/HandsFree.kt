@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.AlarmClock
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.MediaStore
 import android.provider.Settings
@@ -356,6 +357,21 @@ object HandsFree {
                         }
                     }
                 }
+                is Cmd.SetTimer -> {
+                    val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+                        putExtra(AlarmClock.EXTRA_LENGTH, cmd.seconds)
+                        putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                        if (cmd.label.isNotBlank()) putExtra(AlarmClock.EXTRA_MESSAGE, cmd.label)
+                    }
+                    if (intent.resolveActivity(c.packageManager) != null) {
+                        start(c, intent)
+                        val desc = formatDuration(cmd.seconds)
+                        say(if (cmd.label.isNotBlank()) "Timer set for $desc for ${cmd.label}, sir." else "Timer set for $desc, sir.")
+                        recordHistory("timer", "$desc ${cmd.label}".trim())
+                    } else {
+                        say("I couldn't find a clock app to set that timer, sir.")
+                    }
+                }
             }
         } catch (_: Exception) {
             say("That didn't work, sir.")
@@ -399,6 +415,17 @@ object HandsFree {
 
     private fun settingsAction(kind: String) =
         if (kind == "wifi") Settings.ACTION_WIFI_SETTINGS else Settings.ACTION_BLUETOOTH_SETTINGS
+
+    private fun formatDuration(totalSeconds: Int): String {
+        val h = totalSeconds / 3600
+        val m = (totalSeconds % 3600) / 60
+        val s = totalSeconds % 60
+        return buildList {
+            if (h > 0) add("$h ${if (h == 1) "hour" else "hours"}")
+            if (m > 0) add("$m ${if (m == 1) "minute" else "minutes"}")
+            if (s > 0) add("$s ${if (s == 1) "second" else "seconds"}")
+        }.joinToString(" ")
+    }
 
     private fun start(c: Context, i: Intent) = c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 

@@ -17,6 +17,7 @@ object HandsFreeParser {
         data class Navigate(val destination: String, val nearby: Boolean = false) : Cmd()
         data class WhereParked(val dummy: Boolean = true) : Cmd()
         data class CallContact(val target: String) : Cmd()
+        data class SetTimer(val seconds: Int, val label: String = "") : Cmd()
     }
 
     fun clean(raw: String): String = raw.trim().lowercase()
@@ -91,6 +92,8 @@ object HandsFreeParser {
     fun parseAll(raw: String, knownContacts: List<String> = emptyList()): List<Cmd> {
         val cleaned = clean(raw)
         if (cleaned.isEmpty()) return emptyList()
+        // Keep durations like "set a timer for 1 minute and 30 seconds" intact
+        parseTimer(cleaned)?.let { return listOf(it) }
         // Split chained commands only outside a message body (after "saying"/"that")
         val bodyMarker = Regex("\\b(?:saying|that)\\b").find(cleaned)
         val prefix = if (bodyMarker != null) cleaned.substring(0, bodyMarker.range.first) else cleaned
@@ -124,9 +127,56 @@ object HandsFreeParser {
         return null
     }
 
+    private val numberWords = mapOf(
+        "a" to 1, "an" to 1, "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5,
+        "six" to 6, "seven" to 7, "eight" to 8, "nine" to 9, "ten" to 10,
+        "fifteen" to 15, "twenty" to 20, "thirty" to 30, "forty" to 40, "forty five" to 45
+    )
+
+    /** Parses spoken durations like "5 minutes", "1 hour 30 minutes", "10 seconds", or "a minute". */
+    fun parseDurationSeconds(text: String): Int? {
+        val t = clean(text)
+            .replace(Regex("""\b(\d+)\s*h(?:ours?|rs?)\b"""), "$1 hours")
+            .replace(Regex("""\b(\d+)\s*m(?:inutes?|ins?)\b"""), "$1 minutes")
+            .replace(Regex("""\b(\d+)\s*s(?:econds?|ecs?)\b"""), "$1 seconds")
+        var total = 0
+        val unitRegex = Regex("""(\d+|forty five|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty)\s+(hour|hours|hr|hrs|minute|minutes|min|mins|second|seconds|sec|secs)\b""")
+        var matched = false
+        for (match in unitRegex.findAll(t)) {
+            val rawNum = match.groupValues[1]
+            val value = rawNum.toIntOrNull() ?: numberWords[rawNum] ?: continue
+            val unit = match.groupValues[2]
+            total += when {
+                unit.startsWith("h") -> value * 3600
+                unit.startsWith("m") -> value * 60
+                else -> value
+            }
+            matched = true
+        }
+        return if (matched && total > 0) total else null
+    }
+
+    private fun parseTimer(t: String): Cmd.SetTimer? {
+        val m1 = Regex("""(?:set )?(?:a )?timer (?:for )?(.+?)(?: (?:called|named|for) (.+))?""").matchEntire(t)
+        if (m1 != null) {
+            val secs = parseDurationSeconds(m1.groupValues[1]) ?: return null
+            val label = m1.groupValues[2].trim()
+            return Cmd.SetTimer(secs, label)
+        }
+        val m2 = Regex("""(?:set )?(?:a )?(.+?) timer(?: (?:called|named|for) (.+))?""").matchEntire(t)
+        if (m2 != null) {
+            val secs = parseDurationSeconds(m2.groupValues[1]) ?: return null
+            val label = m2.groupValues[2].trim()
+            return Cmd.SetTimer(secs, label)
+        }
+        return null
+    }
+
     fun parse(raw: String, knownContacts: List<String> = emptyList()): Cmd? {
         val t = clean(raw)
         fun m(p: String) = Regex(p).matchEntire(t)?.groupValues
+
+        parseTimer(t)?.let { return it }
 
         if (m("(?:turn on |start |enable )?(?:hands ?free|driving)(?: mode)?(?: on)?|i am driving|i'm driving") != null) return Cmd.Mode(true)
         if (m("(?:turn off |stop |disable |exit )(?:hands ?free|driving)(?: mode)?|(?:hands ?free|driving)(?: mode)? off") != null) return Cmd.Mode(false)

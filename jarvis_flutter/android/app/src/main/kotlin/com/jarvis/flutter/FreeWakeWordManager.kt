@@ -1023,15 +1023,15 @@ class FreeWakeWordManager private constructor(private val context: Context) {
         val low = prompt.lowercase()
         val cal = java.util.Calendar.getInstance()
         return when {
-            low.contains("time") -> {
+            Regex("""\btime\b""").containsMatchIn(low) && !low.contains("timer") -> {
                 val fmt = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault())
                 "It's ${fmt.format(cal.time)}, sir."
             }
-            low.contains("date") || low.contains("day") -> {
+            Regex("""\b(?:date|day)\b""").containsMatchIn(low) -> {
                 val fmt = java.text.SimpleDateFormat("EEEE, MMMM d", java.util.Locale.getDefault())
                 "Today is ${fmt.format(cal.time)}, sir."
             }
-            low.contains("hello") || low.contains("hi") -> "Hello sir, I'm listening."
+            Regex("""\b(?:hello|hi)\b""").containsMatchIn(low) -> "Hello sir, I'm listening."
             else -> ""
         }
     }

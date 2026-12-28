@@ -67,6 +67,21 @@ def _groq_create(client, **kwargs):
             return client.chat.completions.create(**kwargs)
         except Exception as e:
             err_str = str(e).lower()
+            if "tool_use_failed" in err_str or "tool choice is none" in err_str:
+                # Model emitted a tool call when no tools were bound; retry once in plain-text mode
+                retry_kwargs = dict(kwargs)
+                retry_kwargs.pop("tools", None)
+                retry_kwargs.pop("tool_choice", None)
+                msgs = list(retry_kwargs.get("messages") or [])
+                msgs.append({
+                    "role": "system",
+                    "content": "No tools are available for this step. Answer the user directly in plain text without calling any tool or function."
+                })
+                retry_kwargs["messages"] = msgs
+                try:
+                    return client.chat.completions.create(**retry_kwargs)
+                except Exception:
+                    pass
             if "model" in err_str and ("not found" in err_str or "404" in err_str or "does not exist" in err_str):
                 last_err = e
                 continue
@@ -767,11 +782,25 @@ _TOOLS_GROQ = [
 ]
 
 
+# Merge pluggable skills from ToolRegistry without duplicating built-in names
+try:
+    from tool_registry import TOOL_REGISTRY as _TOOL_REGISTRY
+    _existing_tool_names = {t["function"]["name"] for t in _TOOLS_GROQ}
+    for _schema in _TOOL_REGISTRY.to_openai_schemas():
+        if _schema["function"]["name"] not in _existing_tool_names:
+            _TOOLS_GROQ.append(_schema)
+except Exception:
+    _TOOL_REGISTRY = None
+
+
 # ─── Tool executor ────────────────────────────────────────────────────────────
 
 def _execute_tool(name: str, args: dict) -> str:
     """Run a tool and return its result as a string."""
     try:
+        if _TOOL_REGISTRY is not None and _TOOL_REGISTRY.has(name):
+            return _TOOL_REGISTRY.execute(name, args)
+
         if name == "get_weather":
             loc = args.get("location", "") or "Tamil Nadu, India"
             return get_weather(f"weather in {loc}")
@@ -2009,12 +2038,20 @@ def clear_memory():
 
 def get_status() -> dict:
     """Return usage stats and system status."""
+    router_status = {}
+    try:
+        from llm_router import LLM_ROUTER
+        router_status = LLM_ROUTER.status()
+    except Exception:
+        pass
     return {
-        "ai_mode":        AI_MODE,
-        "groq_available": bool(_GROQ_LIB and GROQ_KEY),
+        "ai_mode":          AI_MODE,
+        "groq_available":   bool(_GROQ_LIB and GROQ_KEY),
         "gemini_available": bool(_GEMINI_LIB and GEMINI_KEY),
-        "cache_stats":    cache_stats(),
-        "api_usage":      status_report(),
+        "cache_stats":      cache_stats(),
+        "api_usage":        status_report(),
+        "llm_router":       router_status,
+        "registered_tools": len(_TOOL_REGISTRY.list_tools()) if _TOOL_REGISTRY else 0,
     }
 
 

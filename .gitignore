@@ -3,6 +3,12 @@
 .env
 jarvis.env
 student_profile.json
+jarvis_users.json
+AI_Assistant/.last_location.json
+AI_Assistant/paired_devices.json
+AI_Assistant/smart_devices.json
+*.enc
+.jarvis_key
 voice_profiles/
 voice_profiles.json
 .jarvis_memory.json

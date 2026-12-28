@@ -897,11 +897,10 @@ def _handle_wake_verify(handler: BaseHTTPRequestHandler) -> None:
 
 
 def _handle_voice_command(handler: BaseHTTPRequestHandler) -> None:
-    """POST /api/voice/command {audio_b64: '...', sample_rate: 16000} -> transcribes and runs brain."""
+    """POST /api/voice/command {audio_b64: '...', sample_rate: 16000} -> routes via VoicePipeline to Brain."""
     try:
         import base64
-        import numpy as np
-        import speech_recognition as sr
+        from voice_pipeline import VOICE_PIPELINE
 
         data = _json_body(handler) or {}
         audio_b64 = data.get("audio_b64")
@@ -911,77 +910,27 @@ def _handle_voice_command(handler: BaseHTTPRequestHandler) -> None:
 
         raw_bytes = base64.b64decode(audio_b64)
         sample_rate = int(data.get("sample_rate", 16000))
+        require_owner = bool(data.get("require_owner_voice"))
 
-        # Far-field AGC normalization
-        audio_float = np.frombuffer(raw_bytes, dtype=np.int16).astype(np.float32) / 32768.0
-        peak = float(np.max(np.abs(audio_float))) if len(audio_float) > 0 else 0.0
-        if 0.003 < peak < 0.45:
-            gain = min(6.0, 0.75 / peak)
-            audio_float = np.clip(audio_float * gain, -1.0, 1.0)
-            raw_bytes = (audio_float * 32767.0).astype(np.int16).tobytes()
+        result = VOICE_PIPELINE.process_audio_command(
+            raw_bytes,
+            sample_rate,
+            _BRAIN,
+            require_owner_voice=require_owner,
+            speak_reply=False,
+        )
 
-        # Strict Owner Voice ID gate for lock-screen commands
-        if bool(data.get("require_owner_voice")):
-            try:
-                import voice_id
-                auth, speaker, conf = voice_id.verify_owner_voice(audio_float, sample_rate=sample_rate, min_confidence=0.25)
-                is_owner = bool(auth and "Owner" in (speaker or ""))
-            except Exception as ve:
-                logger.warning("[VoiceCommand] Voice ID verification error: %s", ve)
-                is_owner, speaker, conf = False, "Guest", 0.0
-            if not is_owner:
-                logger.warning("[VoiceCommand] REJECTED on lock screen (speaker=%s, conf=%.2f)", speaker, conf)
-                _send_json(handler, {
-                    "success": True,
-                    "transcript": "",
-                    "reply": "Voice signature not recognized. Unlock your phone to continue.",
-                    "rejected_voice": True,
-                })
-                return
+        transcript = result.get("transcript", "")
+        reply = result.get("reply", "")
+        intent = result.get("intent", "unknown")
 
-        audio_data = sr.AudioData(raw_bytes, sample_rate, 2)
-        transcript = ""
-        try:
-            from stt import _recognize_google_https
-            transcript = _recognize_google_https(audio_data, language="en-IN") or ""
-        except Exception:
-            pass
-
-        if not transcript:
-            try:
-                recognizer = sr.Recognizer()
-                transcript = recognizer.recognize_google(audio_data, language="en-US") or ""
-            except Exception:
-                pass
-
-        if not transcript:
-            try:
-                from stt import _recognize_vosk
-                transcript = _recognize_vosk(raw_bytes, sample_rate) or ""
-            except Exception:
-                pass
-
-        transcript = transcript.strip()
-        if not transcript:
-            _send_json(handler, {"success": False, "transcript": "", "reply": ""})
-            return
-
-        logger.info("[VoiceCommand] Transcribed: '%s'", transcript)
-        _sse_broadcast("transcript", {"role": "user", "text": transcript, "content": transcript})
-
-        reply = "AI brain not available."
-        intent = "unknown"
-        if _BRAIN:
-            intent = _BRAIN.analyze_intent(transcript)
-            reply = _BRAIN.generate_response(intent, transcript)
+        if transcript:
+            logger.info("[VoiceCommand] Transcribed: '%s'", transcript)
+            _sse_broadcast("transcript", {"role": "user", "text": transcript, "content": transcript})
+        if reply and not result.get("rejected_voice"):
             _sse_broadcast("reply", {"role": "assistant", "text": reply, "content": reply, "intent": intent})
 
-        _send_json(handler, {
-            "success": True,
-            "transcript": transcript,
-            "reply": reply,
-            "intent": intent,
-        })
+        _send_json(handler, result)
     except Exception as e:
         logger.warning("[VoiceCommand] Error: %s", e)
         _send_json(handler, {"success": False, "error": str(e)}, 500)

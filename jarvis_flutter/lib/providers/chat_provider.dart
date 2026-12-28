@@ -15,6 +15,7 @@ import '../services/biometric_service.dart';
 import '../services/native_bridge.dart';
 import '../services/quick_contacts_service.dart';
 import '../services/free_wake_word_service.dart';
+import '../services/offline_form_filler_service.dart';
 
 enum ChatStatus { idle, loading, speaking, error }
 
@@ -526,9 +527,12 @@ class ChatProvider extends ChangeNotifier {
       _setError('API error: ${e.message}');
       _updateLastUserStatus(MessageStatus.error);
     } catch (e) {
-      // Laptop server unreachable — fall back seamlessly to standalone phone cloud/offline AI!
+      // Laptop server unreachable — fall back seamlessly to standalone phone form-filler or cloud/offline AI!
       try {
-        final fallbackReply = await DirectAiService.ask(text.trim());
+        final formUrl = OfflineFormFillerService.extractFormUrl(text.trim());
+        final fallbackReply = formUrl != null
+            ? await OfflineFormFillerService.fillForm(formUrl)
+            : await DirectAiService.ask(text.trim());
         _addAssistantMessage(fallbackReply);
         _setStatus(ChatStatus.idle);
         OverlayService().update(state: 'speaking', text: fallbackReply);
@@ -588,6 +592,20 @@ class ChatProvider extends ChangeNotifier {
       _setError('Document processing failed: ${e.message}');
       _updateLastUserStatus(MessageStatus.error);
     } catch (e) {
+      // Offline fallback: if a Google Form link was shared, pre-fill it directly on the phone!
+      try {
+        final docText = utf8.decode(bytes, allowMalformed: true);
+        final formUrl = OfflineFormFillerService.extractFormUrl('$docText ${query ?? ''}');
+        if (formUrl != null) {
+          final reply = await OfflineFormFillerService.fillForm(formUrl);
+          _addAssistantMessage(reply);
+          _setStatus(ChatStatus.idle);
+          if (_autoSpeak && reply.isNotEmpty) {
+            await _ttsService.speak('Your pre-filled form is ready.');
+          }
+          return;
+        }
+      } catch (_) {}
       _setError('Document analysis failed. Ensure server is active.');
       _updateLastUserStatus(MessageStatus.error);
     }

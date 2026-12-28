@@ -272,6 +272,11 @@ class MainActivity : FlutterFragmentActivity() {
 
     private fun startWakeWordService(announce: Boolean = false) {
         try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                requestPermissions(arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT), 2042)
+            }
             val intent = Intent(this, WakeWordService::class.java).apply {
                 if (announce) action = "com.jarvis.flutter.ANNOUNCE_BACKGROUND"
             }
@@ -343,6 +348,15 @@ class MainActivity : FlutterFragmentActivity() {
         } catch (_: Exception) {
             uri.lastPathSegment
         }
+    }
+
+    override fun onDestroy() {
+        try {
+            flutterEngine?.plugins?.remove(
+                com.JayKayCooperations.nothing_glyph_interface.NothingGlyphInterfacePlugin::class.java
+            )
+        } catch (_: Throwable) {}
+        super.onDestroy()
     }
 
     private fun openApp(packageName: String, result: MethodChannel.Result) {

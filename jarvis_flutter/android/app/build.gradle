@@ -45,6 +45,10 @@ android {
         debug {
             minifyEnabled false
             shrinkResources false
+            ndk {
+                // Nothing Phone (2) is arm64-v8a; skip x86/armeabi-v7a in debug builds for faster package/install
+                abiFilters "arm64-v8a"
+            }
         }
     }
 }

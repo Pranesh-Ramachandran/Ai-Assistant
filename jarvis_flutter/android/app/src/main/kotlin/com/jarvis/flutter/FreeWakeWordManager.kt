@@ -38,6 +38,8 @@ class FreeWakeWordManager private constructor(private val context: Context) {
     companion object {
         private const val TAG = "FreeWakeWord"
         private const val SAMPLE_RATE = 16000
+        @Volatile
+        var lastCommandSamples: ShortArray? = null
         private const val CHANNEL_CONFIG = AudioFormat.CHANNEL_IN_MONO
         private const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
         private const val BUFFER_SECONDS = 2.0
@@ -57,6 +59,8 @@ class FreeWakeWordManager private constructor(private val context: Context) {
     private val isVerifying = AtomicBoolean(false)
     private val isAwaitingCommandCapture = AtomicBoolean(false)
     private val isCapturingCommand = AtomicBoolean(false)
+    private val isProcessingCommand = AtomicBoolean(false)
+    private val isTtsSpeaking = AtomicBoolean(false)
     @Volatile
     private var localVoskModel: Model? = null
     private val voskInitStarted = AtomicBoolean(false)
@@ -82,9 +86,16 @@ class FreeWakeWordManager private constructor(private val context: Context) {
     var onLogMessage: ((tag: String, msg: String) -> Unit)? = null
 
     fun isListening(): Boolean = isRunning.get()
-    fun isBusy(): Boolean = isCapturingCommand.get() || isAwaitingCommandCapture.get()
+    fun isBusy(): Boolean = isCapturingCommand.get() || isAwaitingCommandCapture.get() || isProcessingCommand.get() || isTtsSpeaking.get()
+
+    fun setTtsSpeaking(speaking: Boolean) {
+        isTtsSpeaking.set(speaking)
+    }
 
     fun triggerBackgroundFollowUp(noSpeechTimeoutMs: Long = 5000L) {
+        if (isCapturingCommand.get() || isAwaitingCommandCapture.get() || isProcessingCommand.get()) {
+            return
+        }
         if (!isRunning.get()) {
             start()
         }
@@ -93,6 +104,7 @@ class FreeWakeWordManager private constructor(private val context: Context) {
         }
         commandNoSpeechTimeoutMs = noSpeechTimeoutMs
         isFollowUpCapture = true
+        isTtsSpeaking.set(false)
         isAwaitingCommandCapture.set(false)
         isCapturingCommand.set(true)
         log("CMD", "Follow-up listening active for ${noSpeechTimeoutMs}ms...")
@@ -174,7 +186,7 @@ class FreeWakeWordManager private constructor(private val context: Context) {
             val bufferSize = Math.max(minBufSize, 8192)
 
             audioRecord = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.MIC,
                 SAMPLE_RATE,
                 CHANNEL_CONFIG,
                 AUDIO_FORMAT,
@@ -216,9 +228,16 @@ class FreeWakeWordManager private constructor(private val context: Context) {
                 var inUtterance = false
                 var maxUtteranceRms = 0.0
                 var lastVerifyTime = 0L
+                var streamRec: Recognizer? = null
+                var streamRecChunks = 0
+                var quietStreakChunks = 0
 
+                val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                 while (isRunning.get()) {
                     if (isCapturingCommand.get()) {
+                        try { streamRec?.close() } catch (_: Exception) {}
+                        streamRec = null
+                        streamRecChunks = 0
                         // Capture full user voice command directly from ForegroundService AudioRecord (Android 14 safe!)
                         captureCommandFromActiveMic(audioRecord, ambientRms)
                         speechFrames = 0
@@ -238,6 +257,18 @@ class FreeWakeWordManager private constructor(private val context: Context) {
                                     preCommandBuffer.add(chunk[i])
                                 }
                             }
+                            continue
+                        }
+
+                        // While processing a command or speaking TTS, pause wake-word VAD so ASTRA never interrupts/wakes itself
+                        if (isProcessingCommand.get() || isTtsSpeaking.get()) {
+                            try { streamRec?.close() } catch (_: Exception) {}
+                            streamRec = null
+                            streamRecChunks = 0
+                            speechFrames = 0
+                            silenceFrames = 0
+                            inUtterance = false
+                            maxUtteranceRms = 0.0
                             continue
                         }
 
@@ -261,6 +292,123 @@ class FreeWakeWordManager private constructor(private val context: Context) {
                             } else {
                                 ambientRms * 0.988 + rms * 0.012
                             }
+                        }
+
+                        // Continuous Streaming On-Device Vosk Wake-Word (never cuts "Hey Astra" across 1s windows!)
+                        // Low-power silence gate: sleep Vosk during prolonged silence (>1.5s) to save battery.
+                        val wakeGateRms = Math.max(15.0, ambientRms * 1.12)
+                        if (rms < wakeGateRms) {
+                            quietStreakChunks++
+                        } else {
+                            quietStreakChunks = 0
+                        }
+                        val voskModel = localVoskModel
+                        val audioMode = am?.mode ?: AudioManager.MODE_NORMAL
+                        val inPhoneCall = audioMode == AudioManager.MODE_IN_CALL || audioMode == AudioManager.MODE_IN_COMMUNICATION
+                        if (voskModel != null && !inPhoneCall) {
+                            if (quietStreakChunks > 24) {
+                                // Pure room silence: close/skip Vosk decoding to minimize background battery drain
+                                if (streamRec != null) {
+                                    try { streamRec?.close() } catch (_: Exception) {}
+                                    streamRec = null
+                                    streamRecChunks = 0
+                                }
+                                continue
+                            }
+                            val musicPlaying = am?.isMusicActive == true
+                            val now = System.currentTimeMillis()
+                            if (now - lastVerifyTime > 900L) {
+                                try {
+                                    if (streamRec == null) {
+                                        streamRec = Recognizer(voskModel, SAMPLE_RATE.toFloat(), "[\"hey astra\", \"astra\", \"[unk]\"]").apply {
+                                            setWords(true)
+                                        }
+                                        streamRecChunks = 0
+                                    }
+                                    // Convert raw chunk to 16-bit LE PCM (avoid per-64ms-chunk AGC which distorts Vosk acoustic frames)
+                                    val chunkBytes = ByteArray(read * 2)
+                                    for (i in 0 until read) {
+                                        val boosted = (chunk[i] * 3).coerceIn(-32767, 32767)
+                                        chunkBytes[i * 2] = (boosted and 0xFF).toByte()
+                                        chunkBytes[i * 2 + 1] = ((boosted shr 8) and 0xFF).toByte()
+                                    }
+                                    val isFinal = streamRec!!.acceptWaveForm(chunkBytes, chunkBytes.size)
+                                    streamRecChunks++
+
+                                    if (isFinal) {
+                                        val resJson = JSONObject(streamRec!!.result)
+                                        val rawText = resJson.optString("text", "").lowercase()
+                                        val tokens = rawText.split(Regex("\\s+")).filter { it.isNotBlank() }
+                                        val hasUnk = tokens.any { it == "[unk]" }
+                                        val cleaned = tokens.filter { it != "[unk]" }.joinToString(" ")
+
+                                        if (cleaned.contains("astra")) {
+                                            var minWordConf = 1.0
+                                            val wordsArr = resJson.optJSONArray("result")
+                                            var wordCount = 0
+                                            if (wordsArr != null) {
+                                                for (i in 0 until wordsArr.length()) {
+                                                    val w = wordsArr.optJSONObject(i) ?: continue
+                                                    val word = w.optString("word", "")
+                                                    if (word.isNotBlank() && word != "[unk]") {
+                                                        wordCount++
+                                                        val c = w.optDouble("conf", 1.0)
+                                                        if (c < minWordConf) minWordConf = c
+                                                    }
+                                                }
+                                            }
+                                            if (wordCount == 0) minWordConf = 0.0
+
+                                            val isHeyAstra = cleaned == "hey astra" || cleaned.contains("hey astra")
+                                            val isBareAstra = !isHeyAstra && cleaned == "astra"
+                                            val accepted = if (musicPlaying) {
+                                                // During YT/Reels/music: require high confidence AND (if enrolled) owner voice print
+                                                if (isHeyAstra && minWordConf >= 0.85) {
+                                                    val snap = ShortArray(ringBufferSize)
+                                                    val startRead = writePos % ringBufferSize
+                                                    for (k in 0 until ringBufferSize) {
+                                                        snap[k] = ringBuffer[(startRead + k) % ringBufferSize]
+                                                    }
+                                                    val sim = LocalVoicePrint.similarity(context, snap)
+                                                    if (sim < 0.72f) {
+                                                        log("VAD", "Rejected wake during media: voicePrint sim=${"%.2f".format(sim)} < 0.72")
+                                                        false
+                                                    } else {
+                                                        true
+                                                    }
+                                                } else {
+                                                    false
+                                                }
+                                            } else {
+                                                (isHeyAstra && minWordConf >= 0.65) ||
+                                                    (isBareAstra && !hasUnk && minWordConf >= 0.85)
+                                            }
+
+                                            if (accepted) {
+                                                lastVerifyTime = now
+                                                log("MATCH", ">>> STREAMING WAKE-WORD: '$cleaned' (final=true, conf=${"%.2f".format(minWordConf)}, music=$musicPlaying) <<<")
+                                                try { streamRec?.close() } catch (_: Exception) {}
+                                                streamRec = null
+                                                streamRecChunks = 0
+                                                triggerWakeMatched(cleaned)
+                                                continue
+                                            }
+                                        }
+                                    }
+
+                                    // Reset streaming recognizer every ~6s (95 chunks) so FST stays fresh
+                                    if (streamRecChunks >= 95) {
+                                        try { streamRec?.close() } catch (_: Exception) {}
+                                        streamRec = null
+                                        streamRecChunks = 0
+                                    }
+                                } catch (e: Exception) {
+                                    try { streamRec?.close() } catch (_: Exception) {}
+                                    streamRec = null
+                                    streamRecChunks = 0
+                                }
+                            }
+                            continue
                         }
                         // Far-field + background music sensitivity
                         val speechThreshold = Math.max(26.0, ambientRms * 1.15)
@@ -309,9 +457,19 @@ class FreeWakeWordManager private constructor(private val context: Context) {
                                 continue
                             }
 
+                            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                            val audioMode = am?.mode ?: AudioManager.MODE_NORMAL
+                            if (audioMode == AudioManager.MODE_IN_CALL || audioMode == AudioManager.MODE_IN_COMMUNICATION) {
+                                continue
+                            }
+                            val musicPlaying = am?.isMusicActive == true
+                            if (musicPlaying && peakRms < 32.0) {
+                                continue
+                            }
+
                             lastVerifyTime = now
                             isVerifying.set(true)
-                            log("VAD", "Full wake utterance captured (~${durationMs}ms speech, peakRMS: ${peakRms.toInt()}). Verifying...")
+                            log("VAD", "Full wake utterance captured (~${durationMs}ms speech, peakRMS: ${peakRms.toInt()}, music=$musicPlaying). Verifying...")
 
                             // Snapshot the full 2.0s ring buffer so "Hey Jarvis" is never clipped
                             val snapshotLength = ringBufferSize
@@ -323,7 +481,7 @@ class FreeWakeWordManager private constructor(private val context: Context) {
 
                             // Verify asynchronously on background thread
                             executor.execute {
-                                verifyAudioSnapshot(snapshot)
+                                verifyAudioSnapshot(snapshot, musicPlaying, peakRms)
                             }
                         }
                     } else if (read < 0) {
@@ -340,34 +498,39 @@ class FreeWakeWordManager private constructor(private val context: Context) {
         }
     }
 
-    private fun verifyAudioSnapshot(samples: ShortArray) {
-        try {
-            // Apply light AGC normalization on-device so quiet/loud speech both decode cleanly
-            var maxAbs = 0
-            for (s in samples) {
-                val a = kotlin.math.abs(s.toInt())
-                if (a > maxAbs) maxAbs = a
+    /**
+     * Normalize 16-bit PCM samples with light AGC so quiet/far-field speech decodes cleanly.
+     */
+    private fun normalizeSamplesToPcmBytes(samples: ShortArray): ByteArray {
+        var maxAbs = 0
+        for (s in samples) {
+            val a = kotlin.math.abs(s.toInt())
+            if (a > maxAbs) maxAbs = a
+        }
+        val normSamples = if (maxAbs in 80..11000) {
+            val gain = kotlin.math.min(20.0, 22000.0 / maxAbs)
+            ShortArray(samples.size) { i ->
+                (samples[i] * gain).toInt().coerceIn(-32767, 32767).toShort()
             }
-            val normSamples = if (maxAbs in 100..11000) {
-                val gain = kotlin.math.min(6.0, 22000.0 / maxAbs)
-                ShortArray(samples.size) { i ->
-                    (samples[i] * gain).toInt().coerceIn(-32767, 32767).toShort()
-                }
-            } else if (maxAbs > 29500) {
-                val gain = 25000.0 / maxAbs
-                ShortArray(samples.size) { i ->
-                    (samples[i] * gain).toInt().coerceIn(-32767, 32767).toShort()
-                }
-            } else {
-                samples
+        } else if (maxAbs > 29500) {
+            val gain = 25000.0 / maxAbs
+            ShortArray(samples.size) { i ->
+                (samples[i] * gain).toInt().coerceIn(-32767, 32767).toShort()
             }
+        } else {
+            samples
+        }
 
-            // Convert ShortArray to 16-bit PCM Byte Array
-            val byteBuffer = ByteBuffer.allocate(normSamples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-            for (s in normSamples) {
-                byteBuffer.putShort(s)
-            }
-            val pcmBytes = byteBuffer.array()
+        val byteBuffer = ByteBuffer.allocate(normSamples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+        for (s in normSamples) {
+            byteBuffer.putShort(s)
+        }
+        return byteBuffer.array()
+    }
+
+    private fun verifyAudioSnapshot(samples: ShortArray, musicPlaying: Boolean = false, peakRms: Double = 0.0) {
+        try {
+            val pcmBytes = normalizeSamplesToPcmBytes(samples)
 
             var matchFound = false
             var recognizedText = ""
@@ -377,18 +540,44 @@ class FreeWakeWordManager private constructor(private val context: Context) {
             if (voskModel != null) {
                 try {
                     Recognizer(voskModel, SAMPLE_RATE.toFloat(), "[\"hey astra\", \"astra\", \"[unk]\"]").use { rec ->
+                        rec.setWords(true)
                         rec.acceptWaveForm(pcmBytes, pcmBytes.size)
                         val resJson = JSONObject(rec.finalResult)
                         val rawText = resJson.optString("text", "").lowercase()
-                        val cleaned = rawText.split(Regex("\\s+"))
-                            .filter { it.isNotBlank() && it != "[unk]" }
-                            .joinToString(" ")
-                        if (cleaned.contains("astra")) {
+                        val tokens = rawText.split(Regex("\\s+")).filter { it.isNotBlank() }
+                        val hasUnk = tokens.any { it == "[unk]" }
+                        val cleaned = tokens.filter { it != "[unk]" }.joinToString(" ")
+                        val wordsArr = resJson.optJSONArray("result")
+                        var minWordConf = 1.0
+                        var wordCount = 0
+                        if (wordsArr != null) {
+                            for (i in 0 until wordsArr.length()) {
+                                val w = wordsArr.optJSONObject(i) ?: continue
+                                val word = w.optString("word", "")
+                                if (word.isNotBlank() && word != "[unk]") {
+                                    wordCount++
+                                    val c = w.optDouble("conf", 1.0)
+                                    if (c < minWordConf) minWordConf = c
+                                }
+                            }
+                        }
+                        if (wordCount == 0) minWordConf = 0.0
+
+                        val isHeyAstra = cleaned == "hey astra" || cleaned.contains("hey astra")
+                        val isBareAstra = !isHeyAstra && cleaned == "astra"
+                        val accepted = if (musicPlaying) {
+                            // During YT/Reels/music playback: allow "hey astra" (>=0.50), or loud/clear bare "astra" (>=0.92 & peakRms>=150)
+                            (isHeyAstra && minWordConf >= 0.50) || (isBareAstra && !hasUnk && minWordConf >= 0.92 && peakRms >= 150.0)
+                        } else {
+                            (isHeyAstra && minWordConf >= 0.55) || (isBareAstra && !hasUnk && minWordConf >= 0.80)
+                        }
+
+                        if (accepted) {
                             matchFound = true
                             recognizedText = cleaned
-                            log("MATCH", ">>> ON-DEVICE WAKE-WORD: '$recognizedText' <<<")
+                            log("MATCH", ">>> ON-DEVICE WAKE-WORD: '$recognizedText' (conf=${"%.2f".format(minWordConf)}, music=$musicPlaying) <<<")
                         } else {
-                            log("VAD", "On-device Vosk: '$rawText' -> no wake")
+                            log("VAD", "On-device Vosk: '$rawText' (conf=${"%.2f".format(minWordConf)}, music=$musicPlaying) -> no wake")
                         }
                     }
                 } catch (e: Exception) {
@@ -452,30 +641,7 @@ class FreeWakeWordManager private constructor(private val context: Context) {
             }
 
             if (matchFound) {
-                if (MainActivity.isAppInForeground) {
-                    mainHandler.post {
-                        stop()
-                        onWakeWordDetected?.invoke(recognizedText)
-                    }
-                } else {
-                    // Background mode: keep ForegroundService AudioRecord open and capture command directly!
-                    log("CMD", "Background mode active — buffering pre-roll and arming command capture in 300ms...")
-                    synchronized(preCommandLock) {
-                        preCommandBuffer.clear()
-                    }
-                    isAwaitingCommandCapture.set(true)
-                    mainHandler.post {
-                        OverlayManager.getInstance(context).showOverlay("listening", "Listening to your command...")
-                    }
-                    mainHandler.postDelayed({
-                        isAwaitingCommandCapture.set(false)
-                        if (isRunning.get() && !MainActivity.isAppInForeground) {
-                            isCapturingCommand.set(true)
-                        } else {
-                            synchronized(preCommandLock) { preCommandBuffer.clear() }
-                        }
-                    }, 300L)
-                }
+                triggerWakeMatched(recognizedText)
             } else {
                 log("VAD", "No keyword match or speaker mismatch.")
             }
@@ -483,6 +649,33 @@ class FreeWakeWordManager private constructor(private val context: Context) {
             log("WARN", "Error during wake verification: ${e.message}")
         } finally {
             isVerifying.set(false)
+        }
+    }
+
+    private fun triggerWakeMatched(recognizedText: String) {
+        if (MainActivity.isAppInForeground) {
+            mainHandler.post {
+                stop()
+                onWakeWordDetected?.invoke(recognizedText)
+            }
+        } else {
+            // Background mode: keep ForegroundService AudioRecord open and capture command directly!
+            log("CMD", "Background mode active — buffering pre-roll and arming command capture in 300ms...")
+            synchronized(preCommandLock) {
+                preCommandBuffer.clear()
+            }
+            isAwaitingCommandCapture.set(true)
+            mainHandler.post {
+                OverlayManager.getInstance(context).showOverlay("listening", "Listening to your command...")
+            }
+            mainHandler.postDelayed({
+                isAwaitingCommandCapture.set(false)
+                if (isRunning.get() && !MainActivity.isAppInForeground) {
+                    isCapturingCommand.set(true)
+                } else {
+                    synchronized(preCommandLock) { preCommandBuffer.clear() }
+                }
+            }, 300L)
         }
     }
 
@@ -494,8 +687,11 @@ class FreeWakeWordManager private constructor(private val context: Context) {
         val cmdChunk = ShortArray(CHUNK_SIZE)
         val captured = ArrayList<Short>(SAMPLE_RATE * 5)
         var speechStarted = false
+        var consecutiveSpeechChunks = 0
         var silentChunks = 0
-        val threshold = Math.max(18.0, noiseFloor * 1.15)
+        val threshold = Math.max(24.0, noiseFloor * 1.35)
+        val silenceCeiling = Math.max(20.0, noiseFloor * 1.08)
+        val minOnsetChunks = if (isFollowUpCapture) 4 else 1
         val noSpeechTimeout = commandNoSpeechTimeoutMs
         val wasFollowUp = isFollowUpCapture
         commandNoSpeechTimeoutMs = 3000L
@@ -517,7 +713,7 @@ class FreeWakeWordManager private constructor(private val context: Context) {
                     val s = captured[i].toDouble()
                     sum += s * s
                 }
-                if (Math.sqrt(sum / captured.size) > threshold * 0.85) {
+                if (Math.sqrt(sum / captured.size) > threshold) {
                     speechStarted = true
                 }
             }
@@ -539,17 +735,22 @@ class FreeWakeWordManager private constructor(private val context: Context) {
                     val normAmp = ((rms - 10.0) / 180.0).toFloat().coerceIn(0.08f, 1.0f)
                     OverlayManager.getInstance(context).updateOverlay(amplitude = normAmp)
                     if (rms > threshold) {
-                        speechStarted = true
-                        silentChunks = 0
-                    } else if (speechStarted) {
-                        // Adaptive re-engagement for softer syllables/nasals ("mom", "me", etc.)
-                        if (rms > threshold * 0.75) {
-                            silentChunks = 0
-                        } else {
-                            silentChunks++
+                        consecutiveSpeechChunks++
+                        if (consecutiveSpeechChunks >= minOnsetChunks) {
+                            speechStarted = true
                         }
-                        if (elapsed >= 1500L && silentChunks >= 20) { // ~1.28s silence after at least 1.5s capture -> done!
-                            break
+                        silentChunks = 0
+                    } else {
+                        consecutiveSpeechChunks = 0
+                        if (speechStarted) {
+                            if (rms > silenceCeiling) {
+                                silentChunks = 0
+                            } else {
+                                silentChunks++
+                            }
+                            if (elapsed >= 1200L && silentChunks >= 14) { // ~0.9s silence after >= 1.2s capture -> done!
+                                break
+                            }
                         }
                     }
                 }
@@ -574,21 +775,50 @@ class FreeWakeWordManager private constructor(private val context: Context) {
         }
 
         val samples = captured.toShortArray()
+        lastCommandSamples = samples
         log("CMD", "Captured ${samples.size} samples (${samples.size * 1000 / SAMPLE_RATE}ms) for background STT.")
         mainHandler.post {
             OverlayManager.getInstance(context).updateOverlay("processing", "Thinking...")
         }
 
+        isProcessingCommand.set(true)
         executor.execute {
-            sendBackgroundCommandToServer(samples)
+            try {
+                sendBackgroundCommandToServer(samples, wasFollowUp)
+            } finally {
+                isProcessingCommand.set(false)
+            }
         }
     }
 
-    private fun sendBackgroundCommandToServer(samples: ShortArray) {
+    private fun sendBackgroundCommandToServer(samples: ShortArray, wasFollowUp: Boolean = false) {
         val isLocked = OverlayManager.getInstance(context).isDeviceLocked()
-        val byteBuffer = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-        for (s in samples) byteBuffer.putShort(s)
-        val pcmBytes = byteBuffer.array()
+        val pcmBytes = normalizeSamplesToPcmBytes(samples)
+
+        // Fast-path (<100ms): when unlocked, check on-device Vosk first for instant open/call actions
+        val voskModel = localVoskModel
+        var preTranscribedLocal = ""
+        if (!isLocked && voskModel != null) {
+            try {
+                Recognizer(voskModel, SAMPLE_RATE.toFloat()).use { rec ->
+                    rec.acceptWaveForm(pcmBytes, pcmBytes.size)
+                    preTranscribedLocal = JSONObject(rec.finalResult).optString("text", "").trim()
+                }
+            } catch (_: Exception) {}
+            if (preTranscribedLocal.isNotBlank()) {
+                val isInstantDeviceCmd = preTranscribedLocal.lowercase().matches(
+                    Regex("^(?:(?:hey\\s+)?(?:astra|jarvis)\\s+)?(?:(?:can|could|would)\\s+you\\s+|please\\s+)?(?:open|launch|start|play|connect|pair|bluetooth)\\b.+")
+                )
+                if (isInstantDeviceCmd) {
+                    log("CMD", "Instant on-device action: '$preTranscribedLocal'")
+                    mainHandler.post {
+                        onBackgroundCommandResult?.invoke(preTranscribedLocal, "")
+                    }
+                    return
+                }
+            }
+        }
+
         val b64Audio = Base64.encodeToString(pcmBytes, Base64.NO_WRAP)
 
         val serverUrls = listOfNotNull(
@@ -603,8 +833,8 @@ class FreeWakeWordManager private constructor(private val context: Context) {
                 val url = URL("$baseUrl/api/voice/command")
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
-                    connectTimeout = if (baseUrl.contains("127.0.0.1")) 400 else 1200
-                    readTimeout = 12000
+                    connectTimeout = if (baseUrl.contains("127.0.0.1")) 350 else 650
+                    readTimeout = if (baseUrl.contains("127.0.0.1")) 3500 else 10000
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json")
                 }
@@ -624,8 +854,10 @@ class FreeWakeWordManager private constructor(private val context: Context) {
                     val rejectedVoice = json.optBoolean("rejected_voice", false)
                     val transcript = if (rejectedVoice) "" else json.optString("transcript", "")
                     val reply = json.optString("reply", "")
+                    val cleanLow = transcript.trim().lowercase().replace(Regex("[^a-z\\s]"), "")
+                    val isFollowUpFiller = wasFollowUp && cleanLow in setOf("so", "uh", "um", "ah", "hmm", "oh", "hm")
                     log("CMD", "Background STT (locked=$isLocked, rejected=$rejectedVoice): '$transcript' -> '$reply'")
-                    if (reply.isNotBlank() || transcript.isNotBlank()) {
+                    if (!isFollowUpFiller && (reply.isNotBlank() || transcript.isNotBlank())) {
                         mainHandler.post {
                             OverlayManager.getInstance(context).updateOverlay(
                                 state = "speaking",
@@ -636,6 +868,17 @@ class FreeWakeWordManager private constructor(private val context: Context) {
                         }
                         return
                     }
+                    // Server answered 200 with empty transcript (silence/noise)
+                    mainHandler.post {
+                        if (wasFollowUp && onBackgroundFollowUpTimeout != null) {
+                            onBackgroundFollowUpTimeout?.invoke()
+                        } else {
+                            OverlayManager.getInstance(context).updateOverlay(state = "speaking", text = "Didn't catch that, sir.")
+                            OverlayManager.getInstance(context).hideOverlay(1400)
+                            onBackgroundCommandResult?.invoke("", "")
+                        }
+                    }
+                    return
                 }
             } catch (e: Exception) {
                 log("WARN", "Background command endpoint $baseUrl failed: ${e.message}")
@@ -653,35 +896,124 @@ class FreeWakeWordManager private constructor(private val context: Context) {
             return
         }
 
-        // Offline / Laptop-off fallback (unlocked only): transcribe command locally with on-device Vosk!
-        val voskModel = localVoskModel
-        if (voskModel != null) {
-            try {
-                Recognizer(voskModel, SAMPLE_RATE.toFloat()).use { rec ->
-                    rec.acceptWaveForm(pcmBytes, pcmBytes.size)
-                    val resJson = JSONObject(rec.finalResult)
-                    val localTranscript = resJson.optString("text", "").trim()
-                    if (localTranscript.isNotBlank()) {
-                        log("CMD", "On-device fallback STT: '$localTranscript'")
-                        mainHandler.post {
-                            OverlayManager.getInstance(context).updateOverlay(
-                                state = "speaking",
-                                text = localTranscript,
-                                query = localTranscript,
-                            )
-                            onBackgroundCommandResult?.invoke(localTranscript, "Done.")
-                        }
-                        return
-                    }
+        // Offline / Laptop-off fallback (unlocked only): use preTranscribedLocal from Vosk!
+        if (preTranscribedLocal.isNotBlank()) {
+            log("CMD", "On-device fallback STT: '$preTranscribedLocal'")
+            val fallbackReply = queryDirectAiOrOfflineReply(preTranscribedLocal)
+            mainHandler.post {
+                if (fallbackReply.isNotBlank()) {
+                    OverlayManager.getInstance(context).updateOverlay(
+                        state = "speaking",
+                        text = fallbackReply,
+                        query = preTranscribedLocal,
+                    )
                 }
-            } catch (e: Exception) {
-                log("WARN", "On-device fallback STT error: ${e.message}")
+                onBackgroundCommandResult?.invoke(preTranscribedLocal, fallbackReply)
             }
+            return
         }
 
         mainHandler.post {
-            OverlayManager.getInstance(context).hideOverlay(900)
-            onBackgroundCommandResult?.invoke("", "")
+            if (wasFollowUp && onBackgroundFollowUpTimeout != null) {
+                onBackgroundFollowUpTimeout?.invoke()
+            } else {
+                OverlayManager.getInstance(context).updateOverlay(state = "speaking", text = "Didn't catch that, sir.")
+                OverlayManager.getInstance(context).hideOverlay(1400)
+                onBackgroundCommandResult?.invoke("", "")
+            }
+        }
+    }
+
+    /**
+     * Offline/Standalone reply helper: uses Groq or Gemini API key from FlutterSharedPreferences
+     * when laptop server is unreachable, with basic local time/date/greeting fallback.
+     */
+    private fun queryDirectAiOrOfflineReply(prompt: String): String {
+        try {
+            val flutterPrefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+            val groqKey = (flutterPrefs.getString("flutter.astra_groq_api_key", "") ?: "").trim()
+            val geminiKey = (flutterPrefs.getString("flutter.astra_gemini_api_key", "") ?: "").trim()
+
+            if (groqKey.isNotEmpty()) {
+                try {
+                    val conn = (URL("https://api.groq.com/openai/v1/chat/completions").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 4000
+                        readTimeout = 8000
+                        doOutput = true
+                        setRequestProperty("Authorization", "Bearer $groqKey")
+                        setRequestProperty("Content-Type", "application/json")
+                    }
+                    val body = JSONObject().apply {
+                        put("model", "llama-3.3-70b-versatile")
+                        put("max_tokens", 160)
+                        put("temperature", 0.5)
+                        put("messages", org.json.JSONArray().apply {
+                            put(JSONObject().apply {
+                                put("role", "system")
+                                put("content", "You are ASTRA, a concise, helpful personal AI assistant. Answer in 1-2 short spoken sentences.")
+                            })
+                            put(JSONObject().apply {
+                                put("role", "user")
+                                put("content", prompt)
+                            })
+                        })
+                    }.toString().toByteArray()
+                    conn.outputStream.use { it.write(body) }
+                    if (conn.responseCode == 200) {
+                        val res = JSONObject(conn.inputStream.bufferedReader().readText())
+                        val text = res.optJSONArray("choices")?.optJSONObject(0)
+                            ?.optJSONObject("message")?.optString("content", "")?.trim()
+                        if (!text.isNullOrBlank()) return text
+                    }
+                } catch (_: Exception) {}
+            }
+
+            if (geminiKey.isNotEmpty()) {
+                try {
+                    val conn = (URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$geminiKey").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 4000
+                        readTimeout = 8000
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json")
+                    }
+                    val body = JSONObject().apply {
+                        put("contents", org.json.JSONArray().apply {
+                            put(JSONObject().apply {
+                                put("parts", org.json.JSONArray().apply {
+                                    put(JSONObject().apply {
+                                        put("text", "You are ASTRA, a concise personal AI assistant. Answer in 1-2 short spoken sentences: $prompt")
+                                    })
+                                })
+                            })
+                        })
+                    }.toString().toByteArray()
+                    conn.outputStream.use { it.write(body) }
+                    if (conn.responseCode == 200) {
+                        val res = JSONObject(conn.inputStream.bufferedReader().readText())
+                        val text = res.optJSONArray("candidates")?.optJSONObject(0)
+                            ?.optJSONObject("content")?.optJSONArray("parts")?.optJSONObject(0)
+                            ?.optString("text", "")?.trim()
+                        if (!text.isNullOrBlank()) return text
+                    }
+                } catch (_: Exception) {}
+            }
+        } catch (_: Exception) {}
+
+        val low = prompt.lowercase()
+        val cal = java.util.Calendar.getInstance()
+        return when {
+            low.contains("time") -> {
+                val fmt = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault())
+                "It's ${fmt.format(cal.time)}, sir."
+            }
+            low.contains("date") || low.contains("day") -> {
+                val fmt = java.text.SimpleDateFormat("EEEE, MMMM d", java.util.Locale.getDefault())
+                "Today is ${fmt.format(cal.time)}, sir."
+            }
+            low.contains("hello") || low.contains("hi") -> "Hello sir, I'm listening."
+            else -> ""
         }
     }
 

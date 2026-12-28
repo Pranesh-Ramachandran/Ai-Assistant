@@ -45,6 +45,7 @@ class OverlayManager private constructor(private val context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var overlayView: View? = null
+    private var edgeGlowView: EdgeGlowView? = null
     private var isShowing = false
     private var hideRunnable: Runnable? = null
     private var userInteracted = false
@@ -88,6 +89,9 @@ class OverlayManager private constructor(private val context: Context) {
     }
 
     fun showOverlay(state: String = "listening", initialText: String = "Listening...") {
+        if (state.equals("listening", ignoreCase = true)) {
+            mainHandler.post { showEdgeGlow() }
+        }
         if (isDeviceLocked()) {
             mainHandler.post {
                 hideRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -290,6 +294,7 @@ class OverlayManager private constructor(private val context: Context) {
                     "listening" -> {
                         cancelAutoHide()
                         userInteracted = false
+                        showEdgeGlow()
                         sectionListening?.visibility = View.VISIBLE
                         sectionAnswer?.visibility = View.GONE
                         layoutWaveform?.visibility = View.VISIBLE
@@ -297,6 +302,7 @@ class OverlayManager private constructor(private val context: Context) {
                         txtStatus?.setTextColor(Color.parseColor("#FFC857"))
                     }
                     "processing", "thinking" -> {
+                        hideEdgeGlow()
                         sectionListening?.visibility = View.VISIBLE
                         sectionAnswer?.visibility = View.GONE
                         layoutWaveform?.visibility = View.INVISIBLE
@@ -305,6 +311,7 @@ class OverlayManager private constructor(private val context: Context) {
                         imgAstraMark?.animate()?.rotationBy(180f)?.setDuration(550)?.start()
                     }
                     "speaking", "answer", "done" -> {
+                        hideEdgeGlow()
                         sectionListening?.visibility = View.GONE
                         sectionAnswer?.visibility = View.VISIBLE
                         if (!query.isNullOrBlank()) {
@@ -334,11 +341,16 @@ class OverlayManager private constructor(private val context: Context) {
     }
 
     fun hideOverlay(delayMs: Long = 0) {
+        if (delayMs == 0L) {
+            // Instant dismiss (swipe-down / Done / abort) also cancels pending HandsFree actions
+            HandsFree.cancelPending(context)
+        }
         if (delayMs > 0 && userInteracted) return
         hideRunnable?.let { mainHandler.removeCallbacks(it) }
 
         hideRunnable = Runnable {
             if (delayMs > 0 && userInteracted) return@Runnable
+            hideEdgeGlow()
             LockScreenOverlayActivity.currentInstance?.let { lockAct ->
                 lockAct.finish()
             }
@@ -375,7 +387,47 @@ class OverlayManager private constructor(private val context: Context) {
         }
     }
 
+    private fun showEdgeGlow() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(context)) return
+            if (edgeGlowView != null) {
+                edgeGlowView?.startPulse()
+                return
+            }
+            val glow = EdgeGlowView(context)
+            val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
+            }
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+            )
+            windowManager?.addView(glow, params)
+            glow.startPulse()
+            edgeGlowView = glow
+        } catch (_: Exception) {}
+    }
+
+    private fun hideEdgeGlow() {
+        val glow = edgeGlowView ?: return
+        edgeGlowView = null
+        try {
+            glow.stopPulse()
+            windowManager?.removeView(glow)
+        } catch (_: Exception) {}
+    }
+
     private fun cleanupView(view: View) {
+        hideEdgeGlow()
         try {
             windowManager.removeView(view)
         } catch (_: Exception) {}

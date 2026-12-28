@@ -266,7 +266,15 @@ class _DevicesTabState extends State<_DevicesTab> with AutomaticKeepAliveClientM
     setState(() { _loading = true; _error = null; });
     try {
       final api = context.read<JarvisApi>();
-      final devices = await api.listDevices();
+      List<Map<String, dynamic>> devices;
+      try {
+        devices = await api.listDevices();
+      } catch (_) {
+        // Retry once after auto-discovering active host (USB reverse vs LAN)
+        final ok = await api.ping();
+        if (!ok) rethrow;
+        devices = await api.listDevices();
+      }
       if (!mounted) return;
       setState(() { _devices = devices; _loading = false; });
     } catch (e) {

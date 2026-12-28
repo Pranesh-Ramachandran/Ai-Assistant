@@ -168,6 +168,20 @@ class WakeWordService : Service() {
         return START_STICKY
     }
 
+    fun announceHandsFree(text: String) {
+        mainHandler.post {
+            overlayManager?.showOverlay("speaking", text)
+            overlayManager?.updateOverlay(state = "speaking", text = text)
+            if (ttsReady) {
+                freeWakeWordManager?.setTtsSpeaking(true)
+                HandsFree.duckAudio(this, true)
+                tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "astra_reply_${System.currentTimeMillis()}")
+            } else {
+                overlayManager?.hideOverlay(2500)
+            }
+        }
+    }
+
     private fun respond(query: String, text: String) {
         overlayManager?.showOverlay("speaking", text)
         overlayManager?.updateOverlay(state = "speaking", text = text, query = query)

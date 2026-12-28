@@ -697,7 +697,20 @@ class FreeWakeWordManager private constructor(private val context: Context) {
         commandNoSpeechTimeoutMs = 3000L
         isFollowUpCapture = false
 
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        var usedBtMic = false
         try {
+            // Car / headset mic routing on Android 12+: use Bluetooth SCO device while capturing command
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S && am != null) {
+                val btMic = am.availableCommunicationDevices.firstOrNull {
+                    it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                        it.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET
+                }
+                if (btMic != null && am.setCommunicationDevice(btMic)) {
+                    usedBtMic = true
+                    log("CMD", "Switched mic to Bluetooth device: ${btMic.productName}")
+                }
+            }
             // Prepend audio buffered during the 300ms await window so command start isn't clipped
             synchronized(preCommandLock) {
                 if (preCommandBuffer.isNotEmpty()) {
@@ -758,6 +771,9 @@ class FreeWakeWordManager private constructor(private val context: Context) {
         } catch (e: Exception) {
             log("WARN", "Background command capture error: ${e.message}")
         } finally {
+            if (usedBtMic && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                try { am?.clearCommunicationDevice() } catch (_: Exception) {}
+            }
             isCapturingCommand.set(false)
         }
 
@@ -821,12 +837,15 @@ class FreeWakeWordManager private constructor(private val context: Context) {
 
         val b64Audio = Base64.encodeToString(pcmBytes, Base64.NO_WRAP)
 
+        val onHomeLan = isOnHomeLan()
         val serverUrls = listOfNotNull(
             lastWorkingServerUrl,
             configuredServerUrl,
             "http://192.168.31.69:7890",
             "http://127.0.0.1:7890"
-        ).distinct()
+        ).distinct().filter { url ->
+            onHomeLan || !url.contains("192.168.31.")
+        }
 
         for (baseUrl in serverUrls) {
             try {
@@ -1014,6 +1033,18 @@ class FreeWakeWordManager private constructor(private val context: Context) {
             }
             low.contains("hello") || low.contains("hi") -> "Hello sir, I'm listening."
             else -> ""
+        }
+    }
+
+    /** True only when the phone's active network has a 192.168.31.x address (avoids home LAN timeouts on mobile data). */
+    private fun isOnHomeLan(): Boolean {
+        return try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return false
+            val net = cm.activeNetwork ?: return false
+            val lp = cm.getLinkProperties(net) ?: return false
+            lp.linkAddresses.any { it.address.hostAddress?.startsWith("192.168.31.") == true }
+        } catch (_: Exception) {
+            false
         }
     }
 

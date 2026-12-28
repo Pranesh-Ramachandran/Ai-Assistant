@@ -77,17 +77,16 @@ class ScreenReaderService : AccessibilityService() {
             }
         }
 
-        val root = rootInActiveWindow ?: return
-        try {
-            val text = collectText(root)
+        // Battery optimization: do NOT walk/scrape the entire screen tree on every event.
+        // Full text is collected on-demand via captureCurrentScreen() when ASTRA asks for it.
+        if (pkg.isNotEmpty() && pkg != packageName) {
             lastContext = ScreenContext(
-                packageName  = event.packageName?.toString() ?: "",
+                packageName  = pkg,
                 windowTitle  = event.className?.toString() ?: "",
-                contentText  = text,
+                contentText  = "",
                 eventType    = AccessibilityEvent.eventTypeToString(event.eventType),
                 timestamp    = System.currentTimeMillis(),
             )
-        } catch (_: Exception) {
         }
     }
 

@@ -12,6 +12,11 @@ AI_Assistant/smart_devices.json
 voice_profiles/
 voice_profiles.json
 .jarvis_memory.json
+AI_Assistant/.jarvis_user_profile.json
+AI_Assistant/.jarvis_extended_memory.json
+AI_Assistant/.jarvis_open_memory.db
+AI_Assistant/emergency_state.json
+*.db
 jarvis_system_diagnostics.log
 *.log
 *.npy

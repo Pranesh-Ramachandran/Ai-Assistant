@@ -117,6 +117,10 @@ class FreeWakeWordManager private constructor(private val context: Context) {
     }
 
     fun start() {
+        if (!HandsFree.shouldListenNow(context)) {
+            log("KWS", "Wake-word mic paused (driving/charging-only battery mode).")
+            return
+        }
         initOnDeviceVosk()
         if (isRunning.getAndSet(true)) return
         log("KWS", "Starting silent AudioRecord wake-word loop...")

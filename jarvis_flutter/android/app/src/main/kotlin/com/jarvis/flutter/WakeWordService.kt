@@ -10,8 +10,10 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.net.Uri
@@ -62,12 +64,39 @@ class WakeWordService : Service() {
     private var tts: TextToSpeech? = null
     private var ttsReady: Boolean = false
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val powerReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            updateWakeListeningState()
+        }
+    }
+
+    fun updateWakeListeningState() {
+        mainHandler.post {
+            try {
+                if (HandsFree.shouldListenNow(this)) {
+                    freeWakeWordManager?.start()
+                    updateNotificationText("Say \"Hey Astra\" anytime")
+                } else {
+                    freeWakeWordManager?.stop()
+                    updateNotificationText("Paused (driving or charging only)")
+                }
+            } catch (_: Exception) {}
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         instance = this
         isRunning = true
         startForegroundWithNotification()
+
+        try {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_POWER_CONNECTED)
+                addAction(Intent.ACTION_POWER_DISCONNECTED)
+            }
+            registerReceiver(powerReceiver, filter)
+        } catch (_: Exception) {}
 
         overlayManager = OverlayManager.getInstance(this)
         initBackgroundTts()
@@ -295,6 +324,9 @@ class WakeWordService : Service() {
     override fun onDestroy() {
         isRunning = false
         instance = null
+        try {
+            unregisterReceiver(powerReceiver)
+        } catch (_: Exception) {}
         try {
             freeWakeWordManager?.stop()
             freeWakeWordManager = null
@@ -560,6 +592,28 @@ class WakeWordService : Service() {
     }
 
     // ── Foreground notification ────────────────────────────────────────────
+
+    private fun updateNotificationText(contentText: String) {
+        try {
+            val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+            val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            val pendingIntent = PendingIntent.getActivity(this, 0, launchIntent, pendingFlags)
+            val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
+                .setContentTitle("ASTRA Active")
+                .setContentText(contentText)
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setContentIntent(pendingIntent)
+                .setOngoing(true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .build()
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.notify(NOTIFICATION_ID, notification)
+        } catch (_: Exception) {}
+    }
 
     private fun startForegroundWithNotification() {
         createNotificationChannel()

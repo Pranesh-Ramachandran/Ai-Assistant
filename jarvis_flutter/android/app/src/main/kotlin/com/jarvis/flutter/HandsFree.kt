@@ -4,11 +4,13 @@ import android.app.KeyguardManager
 import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -16,6 +18,7 @@ import android.provider.AlarmClock
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.MediaStore
 import android.provider.Settings
+import android.telecom.TelecomManager
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.jarvis.flutter.HandsFreeParser.Cmd
@@ -41,9 +44,45 @@ object HandsFree {
     private fun prefs(c: Context) = c.getSharedPreferences("astra_prefs", Context.MODE_PRIVATE)
     fun isOn(c: Context) = prefs(c).getBoolean("hands_free", false)
 
-    /** Emergency Pilot abort: cancels queued retries, WhatsApp drafts, and audio ducking immediately. */
+    fun isDrivingOrChargingOnly(c: Context): Boolean =
+        prefs(c).getBoolean("wake_driving_or_charging_only", false)
+
+    fun setDrivingOrChargingOnly(c: Context, enabled: Boolean) {
+        prefs(c).edit().putBoolean("wake_driving_or_charging_only", enabled).apply()
+    }
+
+    fun isCharging(c: Context): Boolean {
+        val status = c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            ?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        return status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+    }
+
+    fun getBatteryPercent(c: Context): Int {
+        val intent = c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return -1
+        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        return if (level >= 0 && scale > 0) (level * 100) / scale else -1
+    }
+
+    /** True if the background wake-word mic should run right now (respects driving/charging battery toggle). */
+    fun shouldListenNow(c: Context): Boolean {
+        if (!isDrivingOrChargingOnly(c)) return true
+        return isOn(c) || isCharging(c)
+    }
+
+    fun getSosNumber(c: Context): String = prefs(c).getString("sos_number", "").orEmpty()
+
+    fun setSosNumber(c: Context, number: String) {
+        prefs(c).edit().putString("sos_number", number.trim()).apply()
+    }
+
+    @Volatile
+    private var sosCountdownActive: Boolean = false
+
+    /** Emergency Pilot abort: cancels queued retries, SOS countdown, WhatsApp drafts, and audio ducking immediately. */
     fun cancelPending(c: Context? = null) {
         main.removeCallbacksAndMessages(null)
+        sosCountdownActive = false
         pending = null
         awaitingWhatsappContact = false
         c?.let { duckAudio(it, false) }
@@ -76,8 +115,10 @@ object HandsFree {
     fun handle(c: Context, transcript: String, say: (String) -> Unit): Boolean {
         val now = System.currentTimeMillis()
         val quickClean = HandsFreeParser.clean(transcript)
-        if (quickClean in setOf("abort", "cancel all", "emergency stop")) {
+        if (quickClean in setOf("abort", "cancel all", "emergency stop") ||
+            (sosCountdownActive && quickClean in setOf("cancel", "stop", "no"))) {
             cancelPending(c)
+            recordHistory(transcript, "aborted pending action")
             say("Stopped, sir.")
             return true
         }
@@ -371,6 +412,97 @@ object HandsFree {
                     } else {
                         say("I couldn't find a clock app to set that timer, sir.")
                     }
+                }
+                is Cmd.SetAlarm -> {
+                    val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                        putExtra(AlarmClock.EXTRA_HOUR, cmd.hour)
+                        putExtra(AlarmClock.EXTRA_MINUTES, cmd.minute)
+                        putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                        if (cmd.label.isNotBlank()) putExtra(AlarmClock.EXTRA_MESSAGE, cmd.label)
+                    }
+                    if (intent.resolveActivity(c.packageManager) != null) {
+                        start(c, intent)
+                        val cal = java.util.Calendar.getInstance().apply {
+                            set(java.util.Calendar.HOUR_OF_DAY, cmd.hour)
+                            set(java.util.Calendar.MINUTE, cmd.minute)
+                        }
+                        val timeStr = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(cal.time)
+                        say(if (cmd.label.isNotBlank()) "Alarm set for $timeStr for ${cmd.label}, sir." else "Alarm set for $timeStr, sir.")
+                        recordHistory("alarm", "$timeStr ${cmd.label}".trim())
+                    } else {
+                        say("I couldn't find a clock app to set that alarm, sir.")
+                    }
+                }
+                is Cmd.CallAction -> {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+                        say("Voice call control requires Android 9 or newer, sir.")
+                        return
+                    }
+                    if (c.checkSelfPermission(android.Manifest.permission.ANSWER_PHONE_CALLS) != PackageManager.PERMISSION_GRANTED) {
+                        say("Please allow Phone call permission for ASTRA to ${cmd.action} calls, sir.")
+                        return
+                    }
+                    val tm = c.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+                    if (tm == null) {
+                        say("Couldn't access the phone service, sir.")
+                        return
+                    }
+                    @Suppress("DEPRECATION")
+                    if (cmd.action == "answer") {
+                        tm.acceptRingingCall()
+                        say("Answering call, sir.")
+                        recordHistory("call", "answered")
+                    } else {
+                        tm.endCall()
+                        say("Call declined, sir.")
+                        recordHistory("call", "declined")
+                    }
+                }
+                is Cmd.EmergencySos -> {
+                    val number = getSosNumber(c).ifBlank { "112" }
+                    sosCountdownActive = true
+                    say("Emergency SOS to $number in 5 seconds. Say cancel or abort to stop.")
+                    recordHistory("sos", "countdown started ($number)")
+                    main.postDelayed({
+                        if (!sosCountdownActive) return@postDelayed
+                        sosCountdownActive = false
+                        // Use ACTION_DIAL for safety unless user explicitly configured a personal number with CALL_PHONE
+                        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$number"))
+                        start(c, intent)
+                        say("Opening emergency dialer for $number, sir.")
+                        recordHistory("sos", "opened dialer ($number)")
+                    }, 5000L)
+                }
+                is Cmd.Routine -> {
+                    val cal = java.util.Calendar.getInstance()
+                    val timeStr = java.text.SimpleDateFormat("h:mm a", java.util.Locale.getDefault()).format(cal.time)
+                    val dateStr = java.text.SimpleDateFormat("EEEE, MMMM d", java.util.Locale.getDefault()).format(cal.time)
+                    val pct = getBatteryPercent(c)
+                    val batText = if (pct >= 0) "Battery is at $pct percent." else ""
+                    if (cmd.name == "morning") {
+                        val lastMsg = AstraNotificationListener.lastMessage
+                        val msgText = if (lastMsg != null && !lastMsg.isSensitive) {
+                            " You have a recent message from ${lastMsg.sender}."
+                        } else ""
+                        say("Good morning, sir. It's $timeStr on $dateStr. $batText$msgText")
+                        recordHistory("routine", "morning")
+                    } else {
+                        prefs(c).edit().putBoolean("hands_free", false).apply()
+                        media(c, "pause") {}
+                        say("Good night, sir. Hands-free mode off and music paused. $batText")
+                        recordHistory("routine", "night")
+                    }
+                }
+                is Cmd.WakeBatteryMode -> {
+                    setDrivingOrChargingOnly(c, cmd.drivingOrChargingOnly)
+                    WakeWordService.instance?.updateWakeListeningState()
+                    val msg = if (cmd.drivingOrChargingOnly) {
+                        "Battery saver wake enabled. I'll listen only when driving or charging, sir."
+                    } else {
+                        "Always-listen wake mode enabled, sir."
+                    }
+                    say(msg)
+                    recordHistory("wake mode", if (cmd.drivingOrChargingOnly) "driving/charging" else "always")
                 }
             }
         } catch (_: Exception) {

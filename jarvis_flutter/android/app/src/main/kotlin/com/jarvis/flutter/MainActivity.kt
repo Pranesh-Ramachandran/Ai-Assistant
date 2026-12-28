@@ -139,6 +139,30 @@ class MainActivity : FlutterFragmentActivity() {
                 "hasOverlayPermission" -> {
                     result.success(Settings.canDrawOverlays(this))
                 }
+                "getCommandHistory" -> {
+                    result.success(HandsFree.recentHistory.toList())
+                }
+                "clearCommandHistory" -> {
+                    HandsFree.recentHistory.clear()
+                    result.success(true)
+                }
+                "getDrivingOrChargingOnly" -> {
+                    result.success(HandsFree.isDrivingOrChargingOnly(this))
+                }
+                "setDrivingOrChargingOnly" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    HandsFree.setDrivingOrChargingOnly(this, enabled)
+                    WakeWordService.instance?.updateWakeListeningState()
+                    result.success(true)
+                }
+                "getSosNumber" -> {
+                    result.success(HandsFree.getSosNumber(this))
+                }
+                "setSosNumber" -> {
+                    val number = call.argument<String>("number") ?: ""
+                    HandsFree.setSosNumber(this, number)
+                    result.success(true)
+                }
                 else -> result.notImplemented()
             }
         }

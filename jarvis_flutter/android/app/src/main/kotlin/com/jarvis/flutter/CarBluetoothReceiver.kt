@@ -63,11 +63,13 @@ class CarBluetoothReceiver : BroadcastReceiver() {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (action == BluetoothDevice.ACTION_ACL_CONNECTED) {
             prefs.edit().putBoolean(KEY_HANDS_FREE, true).apply()
+            WakeWordService.instance?.updateWakeListeningState()
             WakeWordService.instance?.announceHandsFree("Car Bluetooth connected. Hands-free mode on, sir.")
         } else {
             prefs.edit().putBoolean(KEY_HANDS_FREE, false).apply()
             saveParkingLocation(context)
             WakeWordService.instance?.announceHandsFree("Hands-free off. I saved your parking location, sir.")
+            WakeWordService.instance?.updateWakeListeningState()
         }
     }
 

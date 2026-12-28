@@ -27,6 +27,7 @@ import '../widgets/chat_list.dart';
 import '../widgets/astra_bottom_dock.dart';
 import '../widgets/status_bar_widget.dart';
 import '../widgets/astra_mark.dart';
+import '../widgets/hands_free_controls_sheet.dart';
 import '../services/location_service.dart';
 import '../services/porcupine_service.dart';
 import '../services/free_wake_word_service.dart';
@@ -549,6 +550,24 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
                 ),
               );
             },
+          ),
+          const SizedBox(width: 6),
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => HandsFreeControlsSheet.show(context),
+            child: Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: AppTheme.bgSurface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppTheme.borderGlow),
+              ),
+              child: const Icon(
+                Icons.tune_rounded,
+                size: 16,
+                color: AppTheme.textSecondary,
+              ),
+            ),
           ),
         ],
       ),

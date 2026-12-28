@@ -67,6 +67,29 @@ class HandsFreeParserTest {
     }
 
     @Test
+    fun alarmCallSosRoutineAndWakeBatteryCommands() {
+        assertEquals(Cmd.SetAlarm(7, 0, ""), HandsFreeParser.parse("set an alarm for 7 am"))
+        assertEquals(Cmd.SetAlarm(18, 30, "gym"), HandsFreeParser.parse("set alarm for 6:30 pm for gym"))
+        assertEquals(Cmd.SetAlarm(6, 30, ""), HandsFreeParser.parse("wake me up at 6 30 am"))
+        assertEquals(Cmd.SetAlarm(0, 15, ""), HandsFreeParser.parse("alarm at 12:15 am"))
+        assertEquals(Cmd.SetAlarm(12, 0, ""), HandsFreeParser.parse("alarm for 12 pm"))
+
+        assertEquals(Cmd.CallAction("answer"), HandsFreeParser.parse("answer the call"))
+        assertEquals(Cmd.CallAction("answer"), HandsFreeParser.parse("answer"))
+        assertEquals(Cmd.CallAction("decline"), HandsFreeParser.parse("decline"))
+        assertEquals(Cmd.CallAction("decline"), HandsFreeParser.parse("hang up"))
+
+        assertEquals(Cmd.EmergencySos(), HandsFreeParser.parse("emergency"))
+        assertEquals(Cmd.EmergencySos(), HandsFreeParser.parse("sos"))
+
+        assertEquals(Cmd.Routine("morning"), HandsFreeParser.parse("good morning"))
+        assertEquals(Cmd.Routine("night"), HandsFreeParser.parse("good night"))
+
+        assertEquals(Cmd.WakeBatteryMode(true), HandsFreeParser.parse("listen only when driving or charging"))
+        assertEquals(Cmd.WakeBatteryMode(false), HandsFreeParser.parse("always listen"))
+    }
+
+    @Test
     fun unknownPhraseReturnsNull() {
         assertNull(HandsFreeParser.parse("how is the weather today"))
     }

@@ -28,6 +28,7 @@
 
     <!-- Phone calls & Contacts for voice-directed calling -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
 
     <!-- Bluetooth for connecting to paired speakers/headsets -->

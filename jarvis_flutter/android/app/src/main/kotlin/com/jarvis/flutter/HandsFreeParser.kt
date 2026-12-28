@@ -18,6 +18,11 @@ object HandsFreeParser {
         data class WhereParked(val dummy: Boolean = true) : Cmd()
         data class CallContact(val target: String) : Cmd()
         data class SetTimer(val seconds: Int, val label: String = "") : Cmd()
+        data class SetAlarm(val hour: Int, val minute: Int, val label: String = "") : Cmd()
+        data class CallAction(val action: String) : Cmd()
+        data class EmergencySos(val dummy: Boolean = true) : Cmd()
+        data class Routine(val name: String) : Cmd()
+        data class WakeBatteryMode(val drivingOrChargingOnly: Boolean) : Cmd()
     }
 
     fun clean(raw: String): String = raw.trim().lowercase()
@@ -172,11 +177,69 @@ object HandsFreeParser {
         return null
     }
 
+    /** Parses spoken alarm times like "7 am", "6:30 pm", "6 30 pm", or "18:45" into 24-hour (hour, minute). */
+    fun parseAlarmTime(text: String): Pair<Int, Int>? {
+        val t = text.trim().lowercase()
+            .replace(Regex("""\ba\.?m\.?\b"""), "am")
+            .replace(Regex("""\bp\.?m\.?\b"""), "pm")
+            .replace("o'clock", "")
+            .replace("oclock", "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        val m = Regex("""(\d{1,2})(?:[:\s](\d{2}))?\s*(am|pm)?""").find(t) ?: return null
+        var hour = m.groupValues[1].toIntOrNull() ?: return null
+        val minute = m.groupValues[2].toIntOrNull() ?: 0
+        val mer = m.groupValues[3]
+        if (minute !in 0..59) return null
+        when (mer) {
+            "am" -> {
+                if (hour !in 1..12) return null
+                if (hour == 12) hour = 0
+            }
+            "pm" -> {
+                if (hour !in 1..12) return null
+                if (hour < 12) hour += 12
+            }
+            else -> {
+                if (hour !in 0..23) return null
+            }
+        }
+        return hour to minute
+    }
+
+    private fun parseAlarm(t: String): Cmd.SetAlarm? {
+        val m = Regex("""(?:set (?:an )?alarm (?:for|at)|alarm (?:for|at)|wake me up at) (.+?)(?: (?:called|named|for) (.+))?""").matchEntire(t)
+            ?: return null
+        val hm = parseAlarmTime(m.groupValues[1]) ?: return null
+        val label = m.groupValues[2].trim()
+        return Cmd.SetAlarm(hm.first, hm.second, label)
+    }
+
     fun parse(raw: String, knownContacts: List<String> = emptyList()): Cmd? {
         val t = clean(raw)
         fun m(p: String) = Regex(p).matchEntire(t)?.groupValues
 
         parseTimer(t)?.let { return it }
+        parseAlarm(t)?.let { return it }
+
+        // Incoming / active call handling
+        if (m("(?:answer|pick up|accept)(?: (?:the )?call)?") != null) return Cmd.CallAction("answer")
+        if (m("(?:decline|reject|hang up|end)(?: (?:the )?call)?") != null) return Cmd.CallAction("decline")
+
+        // Emergency SOS
+        if (m("(?:emergency|sos|help me emergency|call emergency|trigger sos)") != null) return Cmd.EmergencySos()
+
+        // Routines
+        if (m("(?:good morning|morning routine|start my day)") != null) return Cmd.Routine("morning")
+        if (m("(?:good night|night routine|bedtime)") != null) return Cmd.Routine("night")
+
+        // Battery-saver wake toggle
+        if (m("(?:listen only when driving(?: or charging)?|driving only wake(?: word)?|wake battery saver on|battery saver wake on)") != null) {
+            return Cmd.WakeBatteryMode(true)
+        }
+        if (m("(?:always listen|wake battery saver off|battery saver wake off)") != null) {
+            return Cmd.WakeBatteryMode(false)
+        }
 
         if (m("(?:turn on |start |enable )?(?:hands ?free|driving)(?: mode)?(?: on)?|i am driving|i'm driving") != null) return Cmd.Mode(true)
         if (m("(?:turn off |stop |disable |exit )(?:hands ?free|driving)(?: mode)?|(?:hands ?free|driving)(?: mode)? off") != null) return Cmd.Mode(false)

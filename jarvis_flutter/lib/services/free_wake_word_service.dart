@@ -81,4 +81,47 @@ class FreeWakeWordService extends ChangeNotifier {
       return false;
     }
   }
+
+  Future<List<String>> getCommandHistory() async {
+    try {
+      final res = await _channel.invokeMethod<List<dynamic>>('getCommandHistory');
+      return res?.map((e) => e.toString()).toList() ?? [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> clearCommandHistory() async {
+    try {
+      await _channel.invokeMethod('clearCommandHistory');
+    } catch (_) {}
+  }
+
+  Future<bool> getDrivingOrChargingOnly() async {
+    try {
+      return await _channel.invokeMethod<bool>('getDrivingOrChargingOnly') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> setDrivingOrChargingOnly(bool enabled) async {
+    try {
+      await _channel.invokeMethod('setDrivingOrChargingOnly', {'enabled': enabled});
+    } catch (_) {}
+  }
+
+  Future<String> getSosNumber() async {
+    try {
+      return await _channel.invokeMethod<String>('getSosNumber') ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Future<void> setSosNumber(String number) async {
+    try {
+      await _channel.invokeMethod('setSosNumber', {'number': number});
+    } catch (_) {}
+  }
 }

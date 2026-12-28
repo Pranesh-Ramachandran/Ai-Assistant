@@ -281,10 +281,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin, 
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
-      debugPrint('[HomeScreen] App in background — ensuring Background Foreground Service is listening');
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _chatProviderRef?.setAppInForeground(false);
+      debugPrint('[HomeScreen] App in background — paused server polling, ensuring Background Foreground Service is listening');
       FreeWakeWordService().startService();
     } else if (state == AppLifecycleState.resumed) {
+      _chatProviderRef?.setAppInForeground(true);
       debugPrint('[HomeScreen] App resumed — ensuring Wake-Word KWS active');
       if (PorcupineService().isInitialized) {
         PorcupineService().start();

@@ -94,10 +94,40 @@ class ChatProvider extends ChangeNotifier {
       _connectEvents();
     }
 
+    _scheduleHealthCheck(seconds: 30);
+  }
+
+  int _healthBackoffSeconds = 30;
+  bool _appInForeground = true;
+
+  void setAppInForeground(bool inForeground) {
+    if (_appInForeground == inForeground) return;
+    _appInForeground = inForeground;
+    if (!inForeground) {
+      _healthTimer?.cancel();
+      _healthTimer = null;
+    } else {
+      _scheduleHealthCheck(seconds: 30);
+    }
+  }
+
+  void _scheduleHealthCheck({int? seconds}) {
     _healthTimer?.cancel();
-    _healthTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+    if (!_appInForeground) return;
+    if (seconds != null) _healthBackoffSeconds = seconds;
+    _healthTimer = Timer(Duration(seconds: _healthBackoffSeconds), () async {
+      if (!_appInForeground) return;
       if (!_connected) {
-        refreshStatus();
+        await refreshStatus();
+        // Back off away from home: 30s -> 60s -> 120s -> 300s (5 min) max
+        final next = _connected
+            ? 30
+            : (_healthBackoffSeconds < 60
+                ? 60
+                : (_healthBackoffSeconds < 120 ? 120 : 300));
+        _scheduleHealthCheck(seconds: next);
+      } else {
+        _scheduleHealthCheck(seconds: 30);
       }
     });
   }

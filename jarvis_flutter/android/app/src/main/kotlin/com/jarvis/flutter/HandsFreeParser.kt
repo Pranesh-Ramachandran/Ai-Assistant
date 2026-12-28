@@ -87,20 +87,44 @@ object HandsFreeParser {
         }
     }
 
-    /** Parse one or more chained commands (e.g. "turn on bluetooth and play music"). */
-    fun parseAll(raw: String): List<Cmd> {
+    /** Parse one or more chained commands (e.g. "open whatsapp and message amma saying reached and safe"). */
+    fun parseAll(raw: String, knownContacts: List<String> = emptyList()): List<Cmd> {
         val cleaned = clean(raw)
         if (cleaned.isEmpty()) return emptyList()
-        // First try full string so message bodies containing "and" stay intact
-        val parts = cleaned.split(Regex("\\s+(?:and then|then|and)\\s+"))
-        if (parts.size > 1 && !cleaned.contains("saying") && !cleaned.contains("that")) {
-            val parsed = parts.mapNotNull { parse(it) }
+        // Split chained commands only outside a message body (after "saying"/"that")
+        val bodyMarker = Regex("\\b(?:saying|that)\\b").find(cleaned)
+        val prefix = if (bodyMarker != null) cleaned.substring(0, bodyMarker.range.first) else cleaned
+        val suffix = if (bodyMarker != null) cleaned.substring(bodyMarker.range.first) else ""
+        val parts = prefix.split(Regex("\\s+(?:and then|then|and)\\s+")).toMutableList()
+        if (suffix.isNotEmpty() && parts.isNotEmpty()) {
+            parts[parts.lastIndex] = parts.last().trimEnd() + " " + suffix
+        }
+        if (parts.size > 1) {
+            val parsed = parts.mapNotNull { parse(it, knownContacts) }
             if (parsed.size == parts.size) return parsed
         }
-        return parse(cleaned)?.let { listOf(it) } ?: emptyList()
+        return parse(cleaned, knownContacts)?.let { listOf(it) } ?: emptyList()
     }
 
-    fun parse(raw: String): Cmd? {
+    /**
+     * Splits "amma i am on the way" into Message("amma", "i am on the way")
+     * by matching the longest known contact name at the start of the text.
+     */
+    fun parseMessageWithContacts(targetAndBody: String, knownContacts: List<String>): Cmd.Message? {
+        val t = clean(targetAndBody)
+        if (t.isEmpty() || knownContacts.isEmpty()) return null
+        val sorted = knownContacts.map { clean(it) }.filter { it.isNotEmpty() }.distinct()
+            .sortedByDescending { it.length }
+        for (name in sorted) {
+            if (t == name) return Cmd.Message(name, "")
+            if (t.startsWith("$name ")) {
+                return Cmd.Message(name, t.removePrefix("$name ").trim())
+            }
+        }
+        return null
+    }
+
+    fun parse(raw: String, knownContacts: List<String> = emptyList()): Cmd? {
         val t = clean(raw)
         fun m(p: String) = Regex(p).matchEntire(t)?.groupValues
 
@@ -114,22 +138,34 @@ object HandsFreeParser {
 
         m("(?:pause|stop)(?: the)?(?: music| song)?")?.let { if (t != "stop") return Cmd.Media("pause") }
         m("(?:resume|continue)(?: the)?(?: music| song)?")?.let { return Cmd.Media("play") }
-        m("(?:play )?(?:the )?(next|previous) (?:song|track)")?.let { return Cmd.Media(it[1]) }
+        m("(?:play )?(?:the )?(next|previous)(?: (?:song|track))?")?.let { return Cmd.Media(it[1]) }
+        m("(?:turn )?volume (up|down)|(?:increase|raise) (?:the )?volume|(?:decrease|lower) (?:the )?volume")?.let {
+            val isUp = t.contains("up") || t.contains("increase") || t.contains("raise")
+            return Cmd.Media(if (isUp) "volume_up" else "volume_down")
+        }
 
         // App-targeted playback: "play <song> on bitchord / spotify / youtube music"
         m("play (.+?) (?:on|in) (?:the )?(.+?)(?: app)?")?.let {
             val q = it[1].trim()
             val app = it[2].trim()
-            return Cmd.Play(if (q in setOf("this song", "a song", "song", "music", "songs", "some music")) "" else q, app)
+            val cleanQuery = if (q in setOf("this song", "a song", "song", "music", "songs", "some music", "something")) "" else q
+            if (app in setOf("background", "the background")) {
+                return if (cleanQuery.isEmpty()) Cmd.Media("play") else Cmd.Play(cleanQuery, null)
+            }
+            return Cmd.Play(cleanQuery, app)
         }
         m("play(?: (.+))?")?.let {
             val q = it[1].trim()
-            return if (q in setOf("", "music", "songs", "some music", "a song", "this song")) Cmd.Media("play") else Cmd.Play(q, null)
+            return if (q in setOf("", "music", "songs", "some music", "a song", "this song", "something")) Cmd.Media("play") else Cmd.Play(q, null)
         }
 
         m("(?:send )?(?:a )?(?:whatsapp )?(?:message|text) (?:to )?(.+?) (?:saying|that) (.+)")?.let { return Cmd.Message(it[1], it[2]) }
         m("whatsapp (.+?) (?:saying|that) (.+)")?.let { return Cmd.Message(it[1], it[2]) }
-        m("(?:send )?(?:a )?(?:whatsapp )?(?:message|text) (?:to )?(.+)")?.let { return Cmd.Message(it[1], "") }
+        m("(?:send )?(?:a )?(?:whatsapp )?(?:message|text) (?:to )?(.+)")?.let {
+            val rest = it[1].trim()
+            parseMessageWithContacts(rest, knownContacts)?.let { msg -> return msg }
+            return Cmd.Message(rest, "")
+        }
 
         m("(?:tap|click|press)(?: on)? (.+)")?.let { return Cmd.Tap(it[1]) }
         m("type (.+)")?.let { return Cmd.Type(it[1]) }

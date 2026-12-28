@@ -163,7 +163,13 @@ object HandsFree {
         }
 
         // 3. Parse single or chained commands ("turn on bluetooth and play music")
-        val cmds = HandsFreeParser.parseAll(transcript)
+        val lower = transcript.lowercase()
+        val knownNames = if (lower.contains("message") || lower.contains("text") || lower.contains("whatsapp")) {
+            loadKnownContactNames(c)
+        } else {
+            emptyList()
+        }
+        val cmds = HandsFreeParser.parseAll(transcript, knownNames)
         if (cmds.isEmpty()) return false
 
         val first = cmds.first()
@@ -397,13 +403,25 @@ object HandsFree {
     private fun start(c: Context, i: Intent) = c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
     private fun media(c: Context, action: String, say: (String) -> Unit) {
+        val am = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        when (action) {
+            "volume_up" -> {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+                say("Volume up, sir.")
+                return
+            }
+            "volume_down" -> {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+                say("Volume down, sir.")
+                return
+            }
+        }
         val code = when (action) {
             "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE
             "next" -> KeyEvent.KEYCODE_MEDIA_NEXT
             "previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS
             else -> KeyEvent.KEYCODE_MEDIA_PLAY
         }
-        val am = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
         am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
         say("Done, sir.")
@@ -446,6 +464,38 @@ object HandsFree {
     private fun resolveContact(c: Context, name: String): ContactMatcher.MatchResult {
         val raw = loadAllContacts(c, name)
         return ContactMatcher.resolve(name, raw)
+    }
+
+    /** Loads display names and quick-contact keys for contact-aware message parsing. */
+    private fun loadKnownContactNames(c: Context): List<String> {
+        val names = mutableSetOf<String>()
+        try {
+            val qp = c.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+            val raw = qp.getString("flutter.jarvis_quick_contacts_v1", null)
+            if (!raw.isNullOrBlank()) {
+                val json = JSONObject(raw)
+                val keys = json.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    names.add(k)
+                    json.optJSONObject(k)?.optString("displayName")?.takeIf { it.isNotBlank() }?.let { names.add(it) }
+                }
+            }
+        } catch (_: Exception) {}
+        if (c.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+            c.contentResolver.query(
+                Phone.CONTENT_URI,
+                arrayOf(Phone.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use {
+                while (it.moveToNext()) {
+                    it.getString(0)?.takeIf { s -> s.isNotBlank() }?.let { names.add(it) }
+                }
+            }
+        }
+        return names.toList()
     }
 
     /** Loads matching candidates from QuickContacts + Android ContactsContract for ContactMatcher. */
